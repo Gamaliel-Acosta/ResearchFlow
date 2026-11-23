@@ -1,0 +1,155 @@
+.eval-container {
+  display: grid;
+  gap: 22px;
+}
+
+.eval-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.eval-header h1 {
+  margin: 6px 0 4px;
+  color: #101b2d;
+  font-size: 24px;
+  font-weight: 750;
+}
+
+.eval-subtitle {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.eval-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 18px;
+}
+
+.eval-card {
+  background: #ffffff;
+  border: 1px solid #e7ebf1;
+  border-radius: 12px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.eval-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(16, 27, 45, 0.06);
+}
+
+.eval-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.eval-card h3 {
+  margin: 8px 0 6px;
+  font-size: 16px;
+  color: #101b2d;
+  line-height: 1.4;
+}
+
+.eval-meta {
+  font-size: 12px;
+  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.eval-abstract-box {
+  background: #f8fafc;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #334155;
+  margin-bottom: 16px;
+}
+
+.rubric-score-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 8px;
+  color: #065f46;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+
+/* Rubric Modal */
+.rubric-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.rubric-item {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.rubric-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.rubric-header strong {
+  font-size: 13px;
+  color: #1e293b;
+}
+
+.rubric-score-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13px;
+  color: #277e82;
+}
+
+.rubric-score-input input {
+  width: 60px;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.score-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: #101b2d;
+  color: #ffffff;
+  border-radius: 8px;
+  margin-top: 14px;
+}
+
+.total-score-number {
+  font-size: 26px;
+  font-weight: 800;
+  color: #45bea8;
+}

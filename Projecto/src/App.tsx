@@ -10,7 +10,9 @@ import {
 } from 'react-router-dom';
 
 import { useState } from 'react';
-import { useAuth } from './context/AuthContext';
+import { useAuth } from './context/useAuth';
+import RoleProtectedRoute from './components/RoleProtectedRoute';
+import type { RoleCode } from './types/auth';
 
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -30,18 +32,41 @@ type IconName =
   | 'assistant'
   | 'status';
 
-const navigation: {
+interface NavItem {
   to: string;
   label: string;
   icon: IconName;
   end?: boolean;
-}[] = [
+  allowedRoles?: RoleCode[];
+}
+
+const navigation: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
-  { to: '/submit', label: 'Propuestas', icon: 'submit' },
-  { to: '/evaluate', label: 'Evaluación', icon: 'evaluate' },
-  { to: '/deliverables', label: 'Entregables', icon: 'deliverables' },
+  {
+    to: '/submit',
+    label: 'Propuestas',
+    icon: 'submit',
+    allowedRoles: ['researcher', 'coordinator'],
+  },
+  {
+    to: '/evaluate',
+    label: 'Evaluación',
+    icon: 'evaluate',
+    allowedRoles: ['evaluator', 'coordinator'],
+  },
+  {
+    to: '/deliverables',
+    label: 'Entregables e Hitos',
+    icon: 'deliverables',
+    allowedRoles: ['researcher', 'student', 'coordinator'],
+  },
   { to: '/ai-assistant', label: 'Asistente IA', icon: 'assistant' },
-  { to: '/status', label: 'Gestión de estados', icon: 'status' },
+  {
+    to: '/status',
+    label: 'Gestión de usuarios',
+    icon: 'status',
+    allowedRoles: ['admin'],
+  },
 ];
 
 const iconPaths: Record<IconName, string> = {
@@ -49,7 +74,8 @@ const iconPaths: Record<IconName, string> = {
   submit: 'M12 16V4m0 0L7 9m5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
   evaluate: 'M9 11l2 2 4-4m5 3a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
   deliverables: 'M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-11 4h2m3 0h2m-7 3h2',
-  assistant: 'M12 3a8 8 0 0 0-8 8v5a3 3 0 0 0 3 3h1v-6H7a2 2 0 0 0-2 2v-4a7 7 0 0 1 14 0v4a2 2 0 0 0-2-2h-1v6h1a3 3 0 0 0 3-3v-5a8 8 0 0 0-8-8Z',
+  assistant:
+    'M12 3a8 8 0 0 0-8 8v5a3 3 0 0 0 3 3h1v-6H7a2 2 0 0 0-2 2v-4a7 7 0 0 1 14 0v4a2 2 0 0 0-2-2h-1v6h1a3 3 0 0 0 3-3v-5a8 8 0 0 0-8-8Z',
   status: 'M4 6h16M4 12h16M4 18h16m-13-2 2 2 4-4m4-6 2 2 4-4',
 };
 
@@ -82,7 +108,7 @@ function getInitials(name: string): string {
 // Convierte el código del rol en un nombre legible.
 function getRoleLabel(roles: string[]): string {
   const roleLabels: Record<string, string> = {
-    researcher: 'Investigador principal',
+    researcher: 'Investigador',
     student: 'Estudiante',
     coordinator: 'Coordinador',
     evaluator: 'Evaluador',
@@ -93,9 +119,7 @@ function getRoleLabel(roles: string[]): string {
     return 'Sin rol asignado';
   }
 
-  return roles
-    .map((role) => roleLabels[role] ?? role)
-    .join(', ');
+  return roles.map((role) => roleLabels[role] ?? role).join(', ');
 }
 
 // Protección de las rutas privadas.
@@ -113,19 +137,13 @@ function ProtectedRoute() {
   }
 
   if (!user) {
-    return (
-      <Navigate
-        to="/login"
-        replace
-        state={{ from: location }}
-      />
-    );
+    return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
   return <Outlet />;
 }
 
-// Estructura principal de ResearchFlow.
+// Estructura principal de ResearchFlow con filtrado de navegación RBAC.
 function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -155,6 +173,14 @@ function AppLayout() {
   const userInitials = getInitials(userName) || 'U';
   const userRole = getRoleLabel(user?.roles ?? []);
 
+  // Filtrado de navegación con base en los roles del usuario autenticado
+  const visibleNavigation = navigation.filter((item) => {
+    if (!item.allowedRoles || item.allowedRoles.length === 0) return true;
+    return user?.roles?.some((role) =>
+      item.allowedRoles!.includes(role as RoleCode),
+    );
+  });
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -172,7 +198,7 @@ function AppLayout() {
         <div className="sidebar-label">ESPACIO DE TRABAJO</div>
 
         <nav className="side-navigation" aria-label="Navegación principal">
-          {navigation.map((item) => (
+          {visibleNavigation.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -279,14 +305,41 @@ function App() {
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
             <Route index element={<Dashboard />} />
-            <Route path="/submit" element={<ProposalSubmission />} />
-            <Route path="/evaluate" element={<ProposalEvaluation />} />
+            <Route
+              path="/submit"
+              element={
+                <RoleProtectedRoute allowedRoles={['researcher', 'coordinator']}>
+                  <ProposalSubmission />
+                </RoleProtectedRoute>
+              }
+            />
+            <Route
+              path="/evaluate"
+              element={
+                <RoleProtectedRoute allowedRoles={['evaluator', 'coordinator']}>
+                  <ProposalEvaluation />
+                </RoleProtectedRoute>
+              }
+            />
             <Route
               path="/deliverables"
-              element={<MilestoneDeliverables />}
+              element={
+                <RoleProtectedRoute
+                  allowedRoles={['researcher', 'student', 'coordinator']}
+                >
+                  <MilestoneDeliverables />
+                </RoleProtectedRoute>
+              }
             />
             <Route path="/ai-assistant" element={<AIAssistant />} />
-            <Route path="/status" element={<StatusManagement />} />
+            <Route
+              path="/status"
+              element={
+                <RoleProtectedRoute allowedRoles={['admin']}>
+                  <StatusManagement />
+                </RoleProtectedRoute>
+              }
+            />
           </Route>
         </Route>
 
