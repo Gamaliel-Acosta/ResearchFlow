@@ -29,3 +29,11 @@ Thumbs.db
 # Logs and temporary files
 *.log
 *.tmp
+
+# Root-level accidental/generated dependencies
+/node_modules/
+/package.json
+/package-lock.json
+
+# Local project artifacts
+/SOFTWARE PROJECTS MANAGEMENT/
