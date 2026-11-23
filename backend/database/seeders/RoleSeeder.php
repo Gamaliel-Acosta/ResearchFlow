@@ -2,9 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Models\Role;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class RoleSeeder extends Seeder
 {
@@ -13,25 +12,10 @@ class RoleSeeder extends Seeder
      */
     public function run(): void
     {
-        $roles = [
-            'researcher',
-            'student',
-            'coordinator',
-            'evaluator',
-            'admin',
-        ];
-
-        foreach ($roles as $code) {
-            $exists = DB::table('roles')
-                ->where('code', $code)
-                ->exists();
-
-            if (!$exists) {
-                DB::table('roles')->insert([
-                    'id' => (string) Str::uuid(),
-                    'code' => $code,
-                ]);
-            }
+        foreach (Role::CODES as $code) {
+            Role::query()->firstOrCreate([
+                'code' => $code,
+            ]);
         }
     }
 }
