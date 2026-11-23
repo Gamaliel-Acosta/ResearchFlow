@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/useAuth';
 import { projectService } from '../services/projectService';
-import type {
-  ProjectMilestone,
-  ProjectTask,
-  ResearchProject,
-  TaskStatus,
+import {
+  checkStudentConfidentialAccess,
+  type ProjectMilestone,
+  type ProjectTask,
+  type ResearchProject,
+  type TaskStatus,
 } from '../types/proposals';
+import { getApiErrorMessage } from '../utils/apiErrors';
 import './MilestoneDeliverables.css';
 
 const taskStatusLabels: Record<TaskStatus, { label: string; class: string }> = {
@@ -34,6 +36,7 @@ export default function MilestoneDeliverables() {
   const [uploadTask, setUploadTask] = useState<ProjectTask | null>(null);
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
   const [evidenceDescription, setEvidenceDescription] = useState('');
+  const [isConfidentialUpload, setIsConfidentialUpload] = useState(true);
   const [uploading, setUploading] = useState(false);
 
   // Researcher / Coordinator: Validate Evidence Modal
@@ -51,8 +54,13 @@ export default function MilestoneDeliverables() {
       ]);
       setMilestones(msData);
       setTasks(taskData);
-    } catch {
-      setError('Error al sincronizar los hitos y tareas del proyecto.');
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible cargar los hitos y tareas del proyecto desde el servidor.',
+        ),
+      );
     } finally {
       setLoading(false);
     }
@@ -60,9 +68,12 @@ export default function MilestoneDeliverables() {
 
   useEffect(() => {
     let active = true;
-    projectService
-      .getProjects()
-      .then(async (prjs) => {
+
+    const initialize = async () => {
+      try {
+        setLoading(true);
+        setError('');
+        const prjs = await projectService.getProjects();
         if (!active) return;
         setProjects(prjs);
         if (prjs.length > 0) {
@@ -77,13 +88,23 @@ export default function MilestoneDeliverables() {
             setTasks(taskData);
           }
         }
-      })
-      .catch(() => {
-        if (active) setError('No fue posible cargar los proyectos.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      } catch (err) {
+        if (active) {
+          setError(
+            getApiErrorMessage(
+              err,
+              'No fue posible obtener los proyectos autorizados desde el backend.',
+            ),
+          );
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void initialize();
 
     return () => {
       active = false;
@@ -99,16 +120,21 @@ export default function MilestoneDeliverables() {
     try {
       setError('');
       await projectService.updateTaskStatus(taskId, newStatus);
-      setSuccess('Estado de la tarea actualizado correctamente.');
+      setSuccess('Estado de la tarea actualizado y confirmado en el servidor.');
       void loadProjectData(selectedProjectId);
-    } catch {
-      setError('No fue posible actualizar el estado de la tarea.');
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible actualizar el estado de la tarea en el backend.',
+        ),
+      );
     }
   };
 
   const handleUploadEvidence = async () => {
     if (!uploadTask || !evidenceFile) {
-      alert('Por favor selecciona un archivo de evidencia válido.');
+      alert('Por favor selecciona un archivo de evidencia.');
       return;
     }
     if (!evidenceDescription.trim()) {
@@ -124,14 +150,20 @@ export default function MilestoneDeliverables() {
         file: evidenceFile,
         description: evidenceDescription.trim(),
         submittedByName: user?.name || 'Estudiante Asignado',
+        isConfidential: isConfidentialUpload,
       });
-      setSuccess('Evidencia cargada con éxito. Ha sido enviada a revisión técnica.');
+      setSuccess('Evidencia cargada con éxito y confirmada por el servidor.');
       setUploadTask(null);
       setEvidenceFile(null);
       setEvidenceDescription('');
       void loadProjectData(selectedProjectId);
-    } catch {
-      setError('Error al cargar la evidencia.');
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible registrar la evidencia. El backend no confirmó la carga.',
+        ),
+      );
     } finally {
       setUploading(false);
     }
@@ -155,20 +187,30 @@ export default function MilestoneDeliverables() {
       );
       setSuccess(
         approved
-          ? 'Entregable validado y tarea marcada como concluida.'
-          : 'Observaciones remitidas al estudiante para corrección.',
+          ? 'Entregable validado y confirmado por el servidor institucional.'
+          : 'Observaciones registradas en el servidor.',
       );
       setValidatingTask(null);
       setValidationFeedback('');
       void loadProjectData(selectedProjectId);
-    } catch {
-      setError('Error al registrar la validación.');
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible validar la evidencia en el backend. La operación fue rechazada.',
+        ),
+      );
     } finally {
       setValidating(false);
     }
   };
 
   const activeProject = projects.find((p) => p.id === selectedProjectId);
+
+  // Verificación de la Regla BR-02
+  const studentAccess = isStudent && activeProject
+    ? checkStudentConfidentialAccess(activeProject, user?.email)
+    : { hasAccess: true };
 
   return (
     <div className="deliverables-container">
@@ -229,6 +271,22 @@ export default function MilestoneDeliverables() {
         </div>
       )}
 
+      {/* Alerta de Regla BR-02 para Estudiantes con Membresía Inactiva */}
+      {isStudent && !studentAccess.hasAccess && (
+        <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', padding: '16px 20px', color: '#92400e' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '12px', marginBottom: '4px' }}>
+            <span>⚠️ REGLA INSTITUCIONAL BR-02 · RESTRICCIÓN DE CONFIDENCIALIDAD</span>
+          </div>
+          <p style={{ margin: '0 0 6px', fontSize: '13px' }}>
+            {studentAccess.reason}
+          </p>
+          <small style={{ fontSize: '11px', color: '#b45309' }}>
+            El acceso y la descarga de evidencias técnicas confidenciales ha sido desactivado
+            para tu cuenta en este proyecto hasta que tu membresía sea reactivada por el investigador responsable o coordinador.
+          </small>
+        </div>
+      )}
+
       {/* Hitos del Proyecto */}
       <div>
         <h3 style={{ margin: '0 0 14px', fontSize: '16px', color: '#101b2d' }}>
@@ -282,7 +340,7 @@ export default function MilestoneDeliverables() {
           ) : tasks.length === 0 ? (
             <div className="empty-state">
               <h3>No hay tareas registradas en este proyecto</h3>
-              <p>Los hitos aún no contienen asignaciones activas.</p>
+              <p>El servidor no devolvió tareas activas para este proyecto.</p>
             </div>
           ) : (
             <table className="proposals-table">
@@ -303,10 +361,19 @@ export default function MilestoneDeliverables() {
                     task.assignedToUser.email.toLowerCase() === user?.email?.toLowerCase();
                   const canEditStatus = isAssignedToCurrent || isResearcher || isCoordinator;
 
+                  // Aplicación de BR-02 sobre la evidencia de esta tarea
+                  const isConfidentialItem = Boolean(task.isConfidential || task.deliverableEvidence?.isConfidential);
+                  const isBlockedByBR02 = isStudent && isConfidentialItem && !studentAccess.hasAccess;
+
                   return (
                     <tr key={task.id}>
                       <td className="proposal-title-cell" style={{ maxWidth: '300px' }}>
                         <strong>{task.title}</strong>
+                        {isConfidentialItem && (
+                          <span style={{ display: 'inline-block', fontSize: '10px', background: '#fee2e2', color: '#991b1b', padding: '1px 6px', borderRadius: '4px', marginTop: '2px', fontWeight: 650 }}>
+                            🔒 Confidencial
+                          </span>
+                        )}
                         <small>{task.description}</small>
                       </td>
                       <td>
@@ -342,7 +409,11 @@ export default function MilestoneDeliverables() {
                         )}
                       </td>
                       <td>
-                        {task.deliverableEvidence ? (
+                        {isBlockedByBR02 ? (
+                          <span style={{ color: '#b91c1c', fontSize: '11px', fontWeight: 600 }}>
+                            🔒 Bloqueado por regla BR-02 (Membresía inactiva)
+                          </span>
+                        ) : task.deliverableEvidence ? (
                           <div>
                             <span
                               className={`evidence-tag ${task.deliverableEvidence.validationStatus}`}
@@ -370,22 +441,27 @@ export default function MilestoneDeliverables() {
                       </td>
                       <td>
                         <div className="table-actions">
-                          {/* Botón para que el estudiante cargue evidencia */}
                           {isAssignedToCurrent && (
                             <button
                               type="button"
                               className="btn-action primary-submit"
+                              disabled={isBlockedByBR02}
+                              title={
+                                isBlockedByBR02
+                                  ? 'Carga de evidencia bloqueada por regla BR-02 (membresía inactiva).'
+                                  : undefined
+                              }
                               onClick={() => {
                                 setUploadTask(task);
                                 setEvidenceDescription('');
                                 setEvidenceFile(null);
+                                setIsConfidentialUpload(Boolean(task.isConfidential));
                               }}
                             >
                               {task.deliverableEvidence ? 'Reemplazar evidencia' : 'Subir evidencia'}
                             </button>
                           )}
 
-                          {/* Botón para que investigador o coordinador valide evidencia */}
                           {(isResearcher || isCoordinator) && task.deliverableEvidence && (
                             <button
                               type="button"
@@ -409,7 +485,7 @@ export default function MilestoneDeliverables() {
         </div>
       </div>
 
-      {/* Modal Carga de Evidencia (Estudiante) */}
+      {/* Modal Carga de Evidencia */}
       {uploadTask && (
         <div className="modal-overlay" onClick={() => setUploadTask(null)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
@@ -436,14 +512,14 @@ export default function MilestoneDeliverables() {
               <div className="form-group">
                 <label>Descripción del Entregable *</label>
                 <textarea
-                  placeholder="Explica detalladamente qué entregable técnico se presenta y qué resultados demuestra..."
+                  placeholder="Detalla los resultados presentados y la justificación técnica..."
                   value={evidenceDescription}
                   onChange={(e) => setEvidenceDescription(e.target.value)}
                 />
               </div>
 
               <div className="form-group">
-                <label>Archivo Adjunto (PDF, ZIP, IPYNB, máx. 25 MB) *</label>
+                <label>Archivo Adjunto (máx. 25 MB) *</label>
                 <label className="file-upload-box">
                   <svg className="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -454,13 +530,25 @@ export default function MilestoneDeliverables() {
                     {evidenceFile ? (
                       <strong>{evidenceFile.name} ({(evidenceFile.size / (1024 * 1024)).toFixed(2)} MB)</strong>
                     ) : (
-                      <span>Haz clic para seleccionar el archivo de evidencia</span>
+                      <span>Haz clic para seleccionar el archivo</span>
                     )}
                   </div>
                   <input
                     type="file"
                     onChange={(e) => setEvidenceFile(e.target.files?.[0] || null)}
                   />
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
+                <input
+                  type="checkbox"
+                  id="confidentialCheck"
+                  checked={isConfidentialUpload}
+                  onChange={(e) => setIsConfidentialUpload(e.target.checked)}
+                />
+                <label htmlFor="confidentialCheck">
+                  Clasificar evidencia como <strong>confidencial (sujeta a membresía activa BR-02)</strong>
                 </label>
               </div>
             </div>
@@ -480,14 +568,14 @@ export default function MilestoneDeliverables() {
                 onClick={() => void handleUploadEvidence()}
                 disabled={uploading}
               >
-                {uploading ? 'Cargando archivo...' : 'Registrar Evidencia'}
+                {uploading ? 'Enviando a servidor...' : 'Registrar Evidencia en Servidor'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal Validación de Evidencia (Investigador / Coordinador) */}
+      {/* Modal Validación de Evidencia */}
       {validatingTask && validatingTask.deliverableEvidence && (
         <div className="modal-overlay" onClick={() => setValidatingTask(null)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
@@ -526,7 +614,7 @@ export default function MilestoneDeliverables() {
               <div className="form-group">
                 <label>Observaciones de Validación / Retroalimentación</label>
                 <textarea
-                  placeholder="Indica la justificación de la aprobación o los ajustes requeridos antes de liberar el entregable..."
+                  placeholder="Fundamentación formal de la validación o ajustes requeridos..."
                   value={validationFeedback}
                   onChange={(e) => setValidationFeedback(e.target.value)}
                 />
@@ -556,7 +644,7 @@ export default function MilestoneDeliverables() {
                 onClick={() => void handleValidateEvidence(true)}
                 disabled={validating}
               >
-                {validating ? 'Validando...' : 'Aprobar Entregable'}
+                {validating ? 'Validando en servidor...' : 'Aprobar Entregable'}
               </button>
             </div>
           </div>

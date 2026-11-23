@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/useAuth';
 import { proposalService, type CreateProposalPayload } from '../services/proposalService';
 import type { Proposal, ProposalStatus } from '../types/proposals';
+import { getApiErrorMessage } from '../utils/apiErrors';
 import './ProposalSubmission.css';
 
 const researchAreas = [
@@ -19,6 +20,7 @@ const statusLabels: Record<ProposalStatus, { label: string; class: string }> = {
   approved: { label: 'Aprobada institucionalmente', class: 'approved' },
   changes_requested: { label: 'Requiere ajustes', class: 'changes_requested' },
   rejected: { label: 'Rechazada', class: 'rejected' },
+  active: { label: 'Proyecto activo', class: 'approved' },
 };
 
 export default function ProposalSubmission() {
@@ -57,8 +59,13 @@ export default function ProposalSubmission() {
         isCoordinator,
       });
       setProposals(data);
-    } catch {
-      setError('No fue posible cargar las propuestas de investigación.');
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible cargar las propuestas de investigación desde el backend.',
+        ),
+      );
     } finally {
       setLoading(false);
     }
@@ -74,8 +81,15 @@ export default function ProposalSubmission() {
       .then((data) => {
         if (active) setProposals(data);
       })
-      .catch(() => {
-        if (active) setError('No fue posible cargar las propuestas de investigación.');
+      .catch((err) => {
+        if (active) {
+          setError(
+            getApiErrorMessage(
+              err,
+              'No fue posible cargar las propuestas de investigación desde el backend.',
+            ),
+          );
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -158,8 +172,13 @@ export default function ProposalSubmission() {
       );
       setShowModal(false);
       void loadData();
-    } catch {
-      setError('Ocurrió un error al procesar la propuesta.');
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible registrar la propuesta técnica en el servidor.',
+        ),
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -174,8 +193,13 @@ export default function ProposalSubmission() {
       await proposalService.submitProposal(proposalId);
       setSuccess('La propuesta ha sido enviada formalmente al comité evaluador.');
       void loadData();
-    } catch {
-      setError('No fue posible enviar la propuesta.');
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible enviar la propuesta. El backend no confirmó la operación.',
+        ),
+      );
     }
   };
 

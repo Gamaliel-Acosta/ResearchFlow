@@ -21,6 +21,7 @@ import ProposalEvaluation from './pages/ProposalEvaluation';
 import MilestoneDeliverables from './pages/MilestoneDeliverables';
 import AIAssistant from './pages/AIAssistant';
 import StatusManagement from './pages/StatusManagement';
+import DemoModeBanner from './components/DemoModeBanner';
 
 import './App.css';
 
@@ -228,6 +229,7 @@ function AppLayout() {
       </aside>
 
       <div className="workspace">
+        <DemoModeBanner />
         <header className="topbar">
           <div className="breadcrumb">
             <span>Espacio de trabajo</span>

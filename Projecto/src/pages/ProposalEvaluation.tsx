@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/useAuth';
 import { evaluationService } from '../services/evaluationService';
-import type { AssignedReview, ProposalEvaluationRubric } from '../types/proposals';
+import { proposalService } from '../services/proposalService';
+import {
+  validateBR01Activation,
+  type AssignedReview,
+  type Proposal,
+  type ProposalEvaluationRubric,
+} from '../types/proposals';
+import { getApiErrorMessage } from '../utils/apiErrors';
 import './ProposalEvaluation.css';
 
 export default function ProposalEvaluation() {
@@ -10,6 +17,7 @@ export default function ProposalEvaluation() {
   const isEvaluator = hasRole('evaluator');
 
   const [reviews, setReviews] = useState<AssignedReview[]>([]);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -18,75 +26,101 @@ export default function ProposalEvaluation() {
   const [evaluatingReview, setEvaluatingReview] = useState<AssignedReview | null>(null);
   const [submittingEval, setSubmittingEval] = useState(false);
 
-  // Rubric State
-  const [methodologyScore, setMethodologyScore] = useState(20);
+  // Rubric State (No inventar puntuaciones ni umbrales artificiales)
+  const [methodologyScore, setMethodologyScore] = useState<number | undefined>(20);
   const [methodologyComments, setMethodologyComments] = useState('');
-  const [feasibilityScore, setFeasibilityScore] = useState(20);
+  const [feasibilityScore, setFeasibilityScore] = useState<number | undefined>(20);
   const [feasibilityComments, setFeasibilityComments] = useState('');
-  const [relevanceScore, setRelevanceScore] = useState(20);
+  const [relevanceScore, setRelevanceScore] = useState<number | undefined>(20);
   const [relevanceComments, setRelevanceComments] = useState('');
-  const [budgetScore, setBudgetScore] = useState(20);
+  const [budgetScore, setBudgetScore] = useState<number | undefined>(20);
   const [budgetComments, setBudgetComments] = useState('');
   const [generalObservations, setGeneralObservations] = useState('');
   const [verdict, setVerdict] = useState<'approved' | 'changes_requested' | 'rejected'>('approved');
 
   // Coordinator Assignment State
   const [showAssignModal, setShowAssignModal] = useState(false);
-  const [assignProposalId, setAssignProposalId] = useState('prop-001');
-  const [assignEvaluatorName, setAssignEvaluatorName] = useState('Dr. Roberto Vargas');
+  const [assignProposalId, setAssignProposalId] = useState('');
+  const [assignEvaluatorId, setAssignEvaluatorId] = useState('');
   const [assignDeadline, setAssignDeadline] = useState('2026-12-15');
   const [assigning, setAssigning] = useState(false);
+
+  // Coordinator Decision Modal
+  const [decidingProposal, setDecidingProposal] = useState<Proposal | null>(null);
+  const [coordinatorVerdict, setCoordinatorVerdict] = useState<'approved' | 'changes_requested' | 'rejected'>('approved');
+  const [coordinatorObservations, setCoordinatorObservations] = useState('');
+  const [submittingDecision, setSubmittingDecision] = useState(false);
+
+  // Activation State (BR-01)
+  const [activatingProposalId, setActivatingProposalId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
-      const data = await evaluationService.getAssignedReviews();
-      setReviews(data);
-    } catch {
-      setError('No fue posible cargar las evaluaciones asignadas.');
+      if (isCoordinator) {
+        const [revData, propData] = await Promise.allSettled([
+          evaluationService.getAssignedReviews(),
+          proposalService.getProposals({ isCoordinator: true }),
+        ]);
+
+        if (revData.status === 'fulfilled') {
+          setReviews(revData.value);
+        } else {
+          setError(getApiErrorMessage(revData.reason, 'Error al obtener revisiones.'));
+        }
+
+        if (propData.status === 'fulfilled') {
+          setProposals(propData.value);
+        } else if (revData.status === 'fulfilled') {
+          // Si solo falló la carga de propuestas, reportar
+          setError(getApiErrorMessage(propData.reason, 'Error al obtener propuestas de coordinación.'));
+        }
+      } else {
+        const revData = await evaluationService.getAssignedReviews();
+        setReviews(revData);
+      }
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible cargar las evaluaciones asignadas desde el backend.',
+        ),
+      );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isCoordinator]);
 
   useEffect(() => {
     let active = true;
-    evaluationService
-      .getAssignedReviews()
-      .then((data) => {
-        if (active) setReviews(data);
-      })
-      .catch(() => {
-        if (active) setError('No fue posible cargar las evaluaciones asignadas.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+
+    const initialize = async () => {
+      await Promise.resolve();
+      if (active) {
+        await loadData();
+      }
+    };
+
+    void initialize();
 
     return () => {
       active = false;
     };
-  }, []);
-
-  const totalScore =
-    Number(methodologyScore) +
-    Number(feasibilityScore) +
-    Number(relevanceScore) +
-    Number(budgetScore);
+  }, [loadData]);
 
   const openEvaluationModal = (review: AssignedReview) => {
     setEvaluatingReview(review);
     if (review.evaluation) {
       setMethodologyScore(review.evaluation.methodologyScore);
-      setMethodologyComments(review.evaluation.methodologyComments);
+      setMethodologyComments(review.evaluation.methodologyComments || '');
       setFeasibilityScore(review.evaluation.feasibilityScore);
-      setFeasibilityComments(review.evaluation.feasibilityComments);
+      setFeasibilityComments(review.evaluation.feasibilityComments || '');
       setRelevanceScore(review.evaluation.relevanceScore);
-      setRelevanceComments(review.evaluation.relevanceComments);
+      setRelevanceComments(review.evaluation.relevanceComments || '');
       setBudgetScore(review.evaluation.budgetScore);
-      setBudgetComments(review.evaluation.budgetComments);
-      setGeneralObservations(review.evaluation.generalObservations);
+      setBudgetComments(review.evaluation.budgetComments || '');
+      setGeneralObservations(review.evaluation.generalObservations || '');
       setVerdict(review.evaluation.verdict);
     } else {
       setMethodologyScore(20);
@@ -110,7 +144,7 @@ export default function ProposalEvaluation() {
       !relevanceComments.trim() ||
       !budgetComments.trim()
     ) {
-      alert('Por favor, agrega retroalimentación justificada en cada uno de los cuatro criterios.');
+      alert('Debes justificar tus observaciones técnicas en cada uno de los criterios.');
       return;
     }
 
@@ -119,10 +153,10 @@ export default function ProposalEvaluation() {
 
     try {
       const rubric: ProposalEvaluationRubric = {
-        methodologyScore: Number(methodologyScore),
-        feasibilityScore: Number(feasibilityScore),
-        relevanceScore: Number(relevanceScore),
-        budgetScore: Number(budgetScore),
+        methodologyScore: methodologyScore !== undefined ? Number(methodologyScore) : undefined,
+        feasibilityScore: feasibilityScore !== undefined ? Number(feasibilityScore) : undefined,
+        relevanceScore: relevanceScore !== undefined ? Number(relevanceScore) : undefined,
+        budgetScore: budgetScore !== undefined ? Number(budgetScore) : undefined,
         methodologyComments: methodologyComments.trim(),
         feasibilityComments: feasibilityComments.trim(),
         relevanceComments: relevanceComments.trim(),
@@ -132,33 +166,109 @@ export default function ProposalEvaluation() {
       };
 
       await evaluationService.submitEvaluation(evaluatingReview.reviewId, rubric);
-      setSuccess('Evaluación y rúbrica técnica registradas con éxito.');
+      setSuccess('Dictamen de evaluación técnica confirmado y registrado por el servidor.');
       setEvaluatingReview(null);
       void loadData();
-    } catch {
-      setError('Error al registrar la evaluación.');
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible registrar la evaluación. La operación no fue confirmada por el backend.',
+        ),
+      );
     } finally {
       setSubmittingEval(false);
     }
   };
 
   const handleAssignSubmit = async () => {
+    if (!assignProposalId || !assignEvaluatorId.trim()) {
+      alert('Selecciona una propuesta y especifica el identificador del evaluador.');
+      return;
+    }
+
     setAssigning(true);
     setError('');
     try {
       await evaluationService.assignEvaluatorToProposal(
         assignProposalId,
-        'eval-new',
-        assignEvaluatorName,
+        assignEvaluatorId.trim(),
         assignDeadline,
       );
-      setSuccess(`Evaluador ${assignEvaluatorName} asignado correctamente.`);
+      setSuccess('Asignación de evaluador registrada y confirmada por el servidor.');
       setShowAssignModal(false);
       void loadData();
-    } catch {
-      setError('Error al asignar evaluador.');
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible registrar la asignación de evaluador en el backend.',
+        ),
+      );
     } finally {
       setAssigning(false);
+    }
+  };
+
+  const handleDecisionSubmit = async () => {
+    if (!decidingProposal) return;
+    if (!coordinatorObservations.trim()) {
+      alert('Por favor redacta la justificación institucional de la resolución.');
+      return;
+    }
+
+    setSubmittingDecision(true);
+    setError('');
+
+    try {
+      const res = await evaluationService.issueInstitutionalDecision(
+        decidingProposal.id,
+        coordinatorVerdict,
+        coordinatorObservations.trim(),
+      );
+      setSuccess(res.message || 'Resolución institucional registrada en el servidor.');
+      setDecidingProposal(null);
+      setCoordinatorObservations('');
+      void loadData();
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible registrar la resolución institucional en el backend.',
+        ),
+      );
+    } finally {
+      setSubmittingDecision(false);
+    }
+  };
+
+  const handleActivateProject = async (proposal: Proposal) => {
+    const br01 = validateBR01Activation(proposal);
+    if (!br01.isEligible) {
+      alert(`No es posible activar el proyecto (Regla BR-01):\n\n${br01.reasons.join('\n')}`);
+      return;
+    }
+
+    if (!window.confirm(`¿Confirmas la activación institucional del proyecto para la propuesta "${proposal.title}" conforme a la regla BR-01?`)) {
+      return;
+    }
+
+    setActivatingProposalId(proposal.id);
+    setError('');
+
+    try {
+      const res = await evaluationService.activateProject(proposal.id);
+      setSuccess(`Activación institucional confirmada por el backend: ${res.message}`);
+      void loadData();
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          'No fue posible activar el proyecto. El backend rechazó la solicitud o no está disponible.',
+        ),
+      );
+    } finally {
+      setActivatingProposalId(null);
     }
   };
 
@@ -166,12 +276,12 @@ export default function ProposalEvaluation() {
     <div className="eval-container">
       <div className="eval-header">
         <div>
-          <span className="eyebrow">DICTAMEN TÉCNICO Y RÚBRICA</span>
-          <h1>Evaluación de Propuestas</h1>
+          <span className="eyebrow">DICTAMEN TÉCNICO Y EVALUACIONES</span>
+          <h1>Evaluación y Supervisión Institucional</h1>
           <p className="eval-subtitle">
             {isCoordinator
-              ? 'Gestión de asignaciones de pares ciegos y dictámenes institucionales.'
-              : 'Revisión técnica de propuestas asignadas con base en rúbricas oficiales.'}
+              ? 'Supervisión de evaluaciones, dictámenes institucionales y activación de proyectos (BR-01).'
+              : 'Revisión técnica de propuestas asignadas con base en rúbricas institucionales.'}
           </p>
         </div>
 
@@ -179,7 +289,10 @@ export default function ProposalEvaluation() {
           <button
             type="button"
             className="btn-action primary-submit"
-            onClick={() => setShowAssignModal(true)}
+            onClick={() => {
+              setAssignProposalId(proposals[0]?.id || '');
+              setShowAssignModal(true);
+            }}
             style={{ padding: '10px 18px', fontSize: '13px' }}
           >
             + Asignar Evaluador
@@ -199,81 +312,189 @@ export default function ProposalEvaluation() {
         </div>
       )}
 
-      {loading ? (
-        <div className="empty-state">
-          <p>Cargando evaluaciones asignadas...</p>
-        </div>
-      ) : reviews.length === 0 ? (
-        <div className="empty-state">
-          <h3>No tienes revisiones pendientes</h3>
-          <p>Actualmente no se han asignado nuevas propuestas para tu evaluación.</p>
-        </div>
-      ) : (
-        <div className="eval-grid">
-          {reviews.map((rev) => {
-            const isCompleted = rev.status === 'completed';
-            return (
-              <div key={rev.reviewId} className="eval-card">
-                <div>
-                  <div className="eval-card-top">
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#277e82' }}>
-                      {rev.proposalCode}
-                    </span>
-                    <span className={`status-badge ${isCompleted ? 'approved' : 'in_review'}`}>
-                      {isCompleted ? 'Evaluado' : 'Pendiente de evaluar'}
-                    </span>
-                  </div>
+      {/* Vista del Evaluador: Revisiones Asignadas */}
+      <div>
+        <h3 style={{ margin: '0 0 12px', fontSize: '16px', color: '#101b2d' }}>
+          {isCoordinator ? 'Revisiones Asignadas en Trámite' : 'Mis Revisiones Asignadas'}
+        </h3>
 
-                  <h3>{rev.proposalTitle}</h3>
-
-                  <div className="eval-meta">
-                    <span>
-                      <strong>Área:</strong> {rev.researchArea}
-                    </span>
-                    <span>
-                      <strong>Investigador:</strong> {rev.principalInvestigatorName}
-                    </span>
-                    <span>
-                      <strong>Fecha límite:</strong> {rev.deadlineDate}
-                    </span>
-                  </div>
-
-                  <div className="eval-abstract-box">
-                    <strong>Resumen:</strong> {rev.abstract.slice(0, 160)}...
-                  </div>
-
-                  {isCompleted && rev.evaluation && (
-                    <div className="rubric-score-badge">
-                      <span>✓ Calificación:</span>
-                      <span>
-                        {rev.evaluation.methodologyScore +
-                          rev.evaluation.feasibilityScore +
-                          rev.evaluation.relevanceScore +
-                          rev.evaluation.budgetScore}{' '}
-                        / 100
+        {loading ? (
+          <div className="empty-state">
+            <p>Cargando evaluaciones...</p>
+          </div>
+        ) : reviews.length === 0 ? (
+          <div className="empty-state">
+            <h3>No hay evaluaciones registradas</h3>
+            <p>No se encontraron revisiones asignadas en el servidor.</p>
+          </div>
+        ) : (
+          <div className="eval-grid">
+            {reviews.map((rev) => {
+              const isCompleted = rev.status === 'completed';
+              return (
+                <div key={rev.reviewId} className="eval-card">
+                  <div>
+                    <div className="eval-card-top">
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#277e82' }}>
+                        {rev.proposalCode}
                       </span>
-                      <span>({rev.evaluation.verdict.toUpperCase()})</span>
+                      <span className={`status-badge ${isCompleted ? 'approved' : 'in_review'}`}>
+                        {isCompleted ? 'Dictamen emitido' : 'Pendiente de dictamen'}
+                      </span>
                     </div>
-                  )}
-                </div>
 
-                <div style={{ display: 'flex', gap: '8px', marginTop: '14px' }}>
-                  <button
-                    type="button"
-                    className={`btn-action ${!isCompleted ? 'primary-submit' : ''}`}
-                    onClick={() => openEvaluationModal(rev)}
-                    style={{ width: '100%' }}
-                  >
-                    {isCompleted ? 'Ver dictamen emitido' : 'Emitir Evaluación con Rúbrica'}
-                  </button>
+                    <h3>{rev.proposalTitle}</h3>
+
+                    <div className="eval-meta">
+                      <span>
+                        <strong>Área:</strong> {rev.researchArea}
+                      </span>
+                      <span>
+                        <strong>Investigador:</strong> {rev.principalInvestigatorName}
+                      </span>
+                      <span>
+                        <strong>Fecha límite:</strong> {rev.deadlineDate}
+                      </span>
+                    </div>
+
+                    <div className="eval-abstract-box">
+                      <strong>Resumen:</strong> {rev.abstract.slice(0, 150)}...
+                    </div>
+
+                    {isCompleted && rev.evaluation && (
+                      <div className="rubric-score-badge">
+                        <span>Dictamen:</span>
+                        <strong style={{ textTransform: 'uppercase' }}>
+                          {rev.evaluation.verdict === 'approved' ? 'Favorable (Aprobado)' : rev.evaluation.verdict}
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '14px' }}>
+                    <button
+                      type="button"
+                      className={`btn-action ${!isCompleted ? 'primary-submit' : ''}`}
+                      onClick={() => openEvaluationModal(rev)}
+                      style={{ width: '100%' }}
+                    >
+                      {isCompleted ? 'Ver dictamen emitido' : 'Emitir Evaluación y Rúbrica'}
+                    </button>
+                  </div>
                 </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Sección exclusiva de Coordinación: Supervisión de Propuestas y Activación (Regla BR-01) */}
+      {isCoordinator && (
+        <div style={{ marginTop: '28px' }}>
+          <div style={{ marginBottom: '12px' }}>
+            <h3 style={{ margin: 0, fontSize: '16px', color: '#101b2d' }}>
+              Supervisión de Propuestas y Regla de Activación (BR-01)
+            </h3>
+            <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#64748b' }}>
+              <strong>Regla BR-01:</strong> La activación de un proyecto requiere al menos dos
+              evaluaciones favorables de evaluadores distintos sobre la misma revisión vigente y una
+              decisión institucional favorable del coordinador.
+            </p>
+          </div>
+
+          <div className="table-card">
+            {proposals.length === 0 ? (
+              <div className="empty-state">
+                <p>No hay propuestas disponibles para supervisión institucional.</p>
               </div>
-            );
-          })}
+            ) : (
+              <table className="proposals-table">
+                <thead>
+                  <tr>
+                    <th>Propuesta</th>
+                    <th>Evaluaciones Registradas</th>
+                    <th>Resolución Coordinador</th>
+                    <th>Criterio BR-01</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {proposals.map((prop) => {
+                    const br01Status = validateBR01Activation(prop);
+                    const evalList = prop.evaluations || [];
+                    const favorableCount = evalList.filter((e) => e.verdict === 'approved').length;
+
+                    return (
+                      <tr key={prop.id}>
+                        <td className="proposal-title-cell" style={{ maxWidth: '280px' }}>
+                          <strong>{prop.code}: {prop.title}</strong>
+                          <small>{prop.principalInvestigator.name}</small>
+                        </td>
+                        <td>
+                          <div style={{ fontSize: '12px' }}>
+                            <strong>{evalList.length} evaluaciones</strong> ({favorableCount} favorables)
+                          </div>
+                        </td>
+                        <td>
+                          {prop.coordinatorDecision ? (
+                            <span className={`status-badge ${prop.coordinatorDecision.verdict === 'approved' ? 'approved' : 'changes_requested'}`}>
+                              {prop.coordinatorDecision.verdict === 'approved' ? 'Favorable' : prop.coordinatorDecision.verdict}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontSize: '12px' }}>Pendiente</span>
+                          )}
+                        </td>
+                        <td>
+                          {br01Status.isEligible ? (
+                            <span style={{ color: '#047857', fontWeight: 700, fontSize: '12px' }}>
+                              ✓ Cumple BR-01
+                            </span>
+                          ) : (
+                            <span style={{ color: '#b45309', fontSize: '11px' }} title={br01Status.reasons.join(' | ')}>
+                              ⏳ {br01Status.reasons[0]}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="table-actions">
+                            <button
+                              type="button"
+                              className="btn-action"
+                              onClick={() => {
+                                setDecidingProposal(prop);
+                                setCoordinatorVerdict(prop.coordinatorDecision?.verdict || 'approved');
+                                setCoordinatorObservations(prop.coordinatorDecision?.observations || '');
+                              }}
+                            >
+                              Dictaminar
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn-action primary-submit"
+                              disabled={!br01Status.isEligible || activatingProposalId === prop.id}
+                              onClick={() => void handleActivateProject(prop)}
+                              title={
+                                !br01Status.isEligible
+                                  ? `Bloqueado por BR-01: ${br01Status.reasons.join(' ')}`
+                                  : 'Activar proyecto en el sistema'
+                              }
+                            >
+                              {activatingProposalId === prop.id ? 'Activando...' : 'Activar Proyecto'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Modal Rúbrica */}
+      {/* Modal Rúbrica de Evaluación */}
       {evaluatingReview && (
         <div className="modal-overlay" onClick={() => setEvaluatingReview(null)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
@@ -290,33 +511,21 @@ export default function ProposalEvaluation() {
 
             <div className="modal-body">
               <div>
-                <h3 style={{ margin: '0 0 6px', color: '#101b2d' }}>
+                <h3 style={{ margin: '0 0 4px', color: '#101b2d' }}>
                   {evaluatingReview.proposalTitle}
                 </h3>
                 <small style={{ color: '#64748b' }}>
-                  Investigador: {evaluatingReview.principalInvestigatorName} · Límite: {evaluatingReview.deadlineDate}
+                  Investigador: {evaluatingReview.principalInvestigatorName}
                 </small>
               </div>
 
               <div className="rubric-grid">
-                {/* Criterio 1 */}
                 <div className="rubric-item">
                   <div className="rubric-header">
-                    <strong>1. Metodología y Rigor Científico (0 - 25 pts)</strong>
-                    <div className="rubric-score-input">
-                      <input
-                        type="number"
-                        min="0"
-                        max="25"
-                        value={methodologyScore}
-                        onChange={(e) => setMethodologyScore(Math.min(25, Math.max(0, Number(e.target.value))))}
-                        disabled={evaluatingReview.status === 'completed' && !isCoordinator}
-                      />
-                      <span>/ 25</span>
-                    </div>
+                    <strong>1. Metodología y Rigor Científico</strong>
                   </div>
                   <textarea
-                    placeholder="Justificación del rigor metodológico, fuentes y diseño de pruebas..."
+                    placeholder="Observaciones sobre la metodología y rigor..."
                     value={methodologyComments}
                     onChange={(e) => setMethodologyComments(e.target.value)}
                     disabled={evaluatingReview.status === 'completed' && !isCoordinator}
@@ -324,24 +533,12 @@ export default function ProposalEvaluation() {
                   />
                 </div>
 
-                {/* Criterio 2 */}
                 <div className="rubric-item">
                   <div className="rubric-header">
-                    <strong>2. Viabilidad Técnica y Cronograma (0 - 25 pts)</strong>
-                    <div className="rubric-score-input">
-                      <input
-                        type="number"
-                        min="0"
-                        max="25"
-                        value={feasibilityScore}
-                        onChange={(e) => setFeasibilityScore(Math.min(25, Math.max(0, Number(e.target.value))))}
-                        disabled={evaluatingReview.status === 'completed' && !isCoordinator}
-                      />
-                      <span>/ 25</span>
-                    </div>
+                    <strong>2. Viabilidad Técnica y Cronograma</strong>
                   </div>
                   <textarea
-                    placeholder="Evaluación de tiempos, recursos, personal y factibilidad de entrega..."
+                    placeholder="Observaciones sobre viabilidad técnica y plazos..."
                     value={feasibilityComments}
                     onChange={(e) => setFeasibilityComments(e.target.value)}
                     disabled={evaluatingReview.status === 'completed' && !isCoordinator}
@@ -349,24 +546,12 @@ export default function ProposalEvaluation() {
                   />
                 </div>
 
-                {/* Criterio 3 */}
                 <div className="rubric-item">
                   <div className="rubric-header">
-                    <strong>3. Relevancia e Impacto Académico (0 - 25 pts)</strong>
-                    <div className="rubric-score-input">
-                      <input
-                        type="number"
-                        min="0"
-                        max="25"
-                        value={relevanceScore}
-                        onChange={(e) => setRelevanceScore(Math.min(25, Math.max(0, Number(e.target.value))))}
-                        disabled={evaluatingReview.status === 'completed' && !isCoordinator}
-                      />
-                      <span>/ 25</span>
-                    </div>
+                    <strong>3. Relevancia e Impacto Académico</strong>
                   </div>
                   <textarea
-                    placeholder="Contribución al estado del arte, pertinencia y aplicabilidad práctica..."
+                    placeholder="Observaciones sobre pertinencia y relevancia..."
                     value={relevanceComments}
                     onChange={(e) => setRelevanceComments(e.target.value)}
                     disabled={evaluatingReview.status === 'completed' && !isCoordinator}
@@ -374,24 +559,12 @@ export default function ProposalEvaluation() {
                   />
                 </div>
 
-                {/* Criterio 4 */}
                 <div className="rubric-item">
                   <div className="rubric-header">
-                    <strong>4. Coherencia Presupuestal (0 - 25 pts)</strong>
-                    <div className="rubric-score-input">
-                      <input
-                        type="number"
-                        min="0"
-                        max="25"
-                        value={budgetScore}
-                        onChange={(e) => setBudgetScore(Math.min(25, Math.max(0, Number(e.target.value))))}
-                        disabled={evaluatingReview.status === 'completed' && !isCoordinator}
-                      />
-                      <span>/ 25</span>
-                    </div>
+                    <strong>4. Coherencia Presupuestal</strong>
                   </div>
                   <textarea
-                    placeholder="Análisis de costos, justificación de equipo, materiales y honorarios..."
+                    placeholder="Observaciones sobre coherencia de recursos y presupuesto..."
                     value={budgetComments}
                     onChange={(e) => setBudgetComments(e.target.value)}
                     disabled={evaluatingReview.status === 'completed' && !isCoordinator}
@@ -400,35 +573,26 @@ export default function ProposalEvaluation() {
                 </div>
               </div>
 
-              <div className="score-summary-bar">
-                <div>
-                  <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.8px', color: '#94a3b8' }}>
-                    CALIFICACIÓN TOTAL
-                  </span>
-                  <div className="total-score-number">{totalScore} / 100</div>
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '12px', display: 'block', marginBottom: '4px', color: '#cbd5e1' }}>
-                    Veredicto Propuesto:
-                  </label>
-                  <select
-                    value={verdict}
-                    onChange={(e) => setVerdict(e.target.value as 'approved' | 'changes_requested' | 'rejected')}
-                    disabled={evaluatingReview.status === 'completed' && !isCoordinator}
-                    style={{ padding: '8px 12px', borderRadius: '6px', background: '#1e293b', color: '#ffffff', border: '1px solid #334155' }}
-                  >
-                    <option value="approved">Aprobado (≥ 80 pts)</option>
-                    <option value="changes_requested">Requiere Ajustes (60-79 pts)</option>
-                    <option value="rejected">Rechazado (&lt; 60 pts)</option>
-                  </select>
-                </div>
+              <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', display: 'block', marginBottom: '6px' }}>
+                  Veredicto del Evaluador *
+                </label>
+                <select
+                  value={verdict}
+                  onChange={(e) => setVerdict(e.target.value as 'approved' | 'changes_requested' | 'rejected')}
+                  disabled={evaluatingReview.status === 'completed' && !isCoordinator}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                >
+                  <option value="approved">Favorable (Aprobado)</option>
+                  <option value="changes_requested">Requiere Ajustes</option>
+                  <option value="rejected">Desfavorable (Rechazado)</option>
+                </select>
               </div>
 
               <div className="form-group" style={{ marginTop: '10px' }}>
-                <label>Observaciones y Recomendaciones Generales</label>
+                <label>Observaciones Generales de la Revisión</label>
                 <textarea
-                  placeholder="Síntesis final para el comité técnico institucional..."
+                  placeholder="Síntesis final del dictamen..."
                   value={generalObservations}
                   onChange={(e) => setGeneralObservations(e.target.value)}
                   disabled={evaluatingReview.status === 'completed' && !isCoordinator}
@@ -451,7 +615,7 @@ export default function ProposalEvaluation() {
                   onClick={() => void handleSubmitEvaluation()}
                   disabled={submittingEval}
                 >
-                  {submittingEval ? 'Registrando...' : 'Emitir Dictamen'}
+                  {submittingEval ? 'Registrando en servidor...' : 'Emitir Dictamen'}
                 </button>
               )}
             </div>
@@ -459,7 +623,7 @@ export default function ProposalEvaluation() {
         </div>
       )}
 
-      {/* Modal Asignar Evaluador (Coordinador) */}
+      {/* Modal Asignar Evaluador */}
       {showAssignModal && (
         <div className="modal-overlay" onClick={() => setShowAssignModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
@@ -480,18 +644,22 @@ export default function ProposalEvaluation() {
                   value={assignProposalId}
                   onChange={(e) => setAssignProposalId(e.target.value)}
                 >
-                  <option value="prop-001">RF-2026-001: Modelos de Razonamiento Estructurado</option>
-                  <option value="prop-002">RF-2026-002: Optimización de Memoria Genómica</option>
-                  <option value="prop-003">RF-2026-003: Plataforma de Trazabilidad Académica</option>
+                  <option value="">Selecciona una propuesta...</option>
+                  {proposals.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code}: {p.title.slice(0, 45)}...
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div className="form-group">
-                <label>Nombre del Evaluador Titular *</label>
+                <label>Identificador o Correo del Evaluador *</label>
                 <input
                   type="text"
-                  value={assignEvaluatorName}
-                  onChange={(e) => setAssignEvaluatorName(e.target.value)}
+                  placeholder="Ej. eval-uuid o evaluador@universidad.edu.mx"
+                  value={assignEvaluatorId}
+                  onChange={(e) => setAssignEvaluatorId(e.target.value)}
                 />
               </div>
 
@@ -518,7 +686,74 @@ export default function ProposalEvaluation() {
                 onClick={() => void handleAssignSubmit()}
                 disabled={assigning}
               >
-                {assigning ? 'Asignando...' : 'Confirmar Asignación'}
+                {assigning ? 'Asignando en servidor...' : 'Confirmar Asignación'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Resolución del Coordinador */}
+      {decidingProposal && (
+        <div className="modal-overlay" onClick={() => setDecidingProposal(null)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Resolución Institucional de Coordinación</h2>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setDecidingProposal(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="modal-body">
+              <div>
+                <strong style={{ fontSize: '13px' }}>
+                  {decidingProposal.code}: {decidingProposal.title}
+                </strong>
+                <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#64748b' }}>
+                  Investigador: {decidingProposal.principalInvestigator.name}
+                </p>
+              </div>
+
+              <div className="form-group">
+                <label>Sentido de la Resolución *</label>
+                <select
+                  value={coordinatorVerdict}
+                  onChange={(e) => setCoordinatorVerdict(e.target.value as 'approved' | 'changes_requested' | 'rejected')}
+                >
+                  <option value="approved">Favorable (Aprobación)</option>
+                  <option value="changes_requested">Ajustes Requeridos</option>
+                  <option value="rejected">Rechazado</option>
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label>Justificación Institucional y Observaciones *</label>
+                <textarea
+                  placeholder="Fundamentación formal del dictamen de coordinación..."
+                  value={coordinatorObservations}
+                  onChange={(e) => setCoordinatorObservations(e.target.value)}
+                  style={{ minHeight: '90px' }}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn-action"
+                onClick={() => setDecidingProposal(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-action primary-submit"
+                onClick={() => void handleDecisionSubmit()}
+                disabled={submittingDecision}
+              >
+                {submittingDecision ? 'Registrando en servidor...' : 'Registrar Resolución'}
               </button>
             </div>
           </div>

@@ -87,40 +87,19 @@ export default function StatusManagement() {
   useEffect(() => {
     let active = true;
 
-    userManagementService
-      .getUsers()
-      .then((data) => {
-        if (active) {
-          setUsers(data);
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        if (axios.isAxiosError(err)) {
-          if (err.response?.status === 401) {
-            setError('Tu sesión ha expirado. Inicia sesión nuevamente.');
-          } else if (err.response?.status === 403) {
-            setError('No tienes permisos para administrar usuarios.');
-          } else {
-            setError(
-              err.response?.data?.message ||
-                'No fue posible cargar los usuarios.',
-            );
-          }
-        } else {
-          setError('Ocurrió un error inesperado al cargar los usuarios.');
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
+    const initialize = async () => {
+      await Promise.resolve();
+      if (active) {
+        await loadUsers();
+      }
+    };
+
+    void initialize();
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadUsers]);
 
   const filteredUsers = useMemo(() => {
     return users.filter((user) => {

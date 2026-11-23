@@ -1,4 +1,5 @@
 import api from './api';
+import { isDemoModeEnabled } from '../config/demoMode';
 import type { Proposal } from '../types/proposals';
 
 export interface CreateProposalPayload {
@@ -12,154 +13,112 @@ export interface CreateProposalPayload {
   status?: 'draft' | 'submitted';
 }
 
-// [MOCK CONTRACT: Almacén local en memoria para prototipado y fallback cuando el backend aún no exponga el endpoint]
-const mockProposalsStorage: Proposal[] = [
+// Datos de demostración aislados exclusivamente para modo de desarrollo explícito (Demo Mode)
+const demoProposalsFixture: Proposal[] = [
   {
-    id: 'prop-001',
-    code: 'RF-2026-001',
-    title: 'Modelos de Razonamiento Estructurado para Auditoría Automatizada de Requisitos de Software',
+    id: 'demo-prop-001',
+    code: 'DEMO-2026-001',
+    title: '[DEMO] Modelos de Razonamiento Estructurado para Auditoría Automatizada de Requisitos SPM',
     researchArea: 'Ingeniería de Software e Inteligencia Artificial',
-    abstract: 'Investigación orientada a reducir tasas de alucinación y elevar la precisión en la trazabilidad de especificaciones SPM utilizando modelos RAG verificados.',
+    abstract: 'Investigación demostrativa orientada a reducir tasas de alucinación en trazabilidad de especificaciones SPM utilizando RAG.',
     principalInvestigator: {
-      id: 'usr-inv-1',
+      id: 'usr-inv-demo',
       name: 'Dra. Elena Ramos Morales',
       email: 'elena.ramos@investigacion.edu.mx',
     },
     collaborators: ['Carlos Méndez (Estudiante)', 'Lucía Fernández (Investigadora adjunta)'],
     budget: 185000,
     durationMonths: 12,
-    documentFileName: 'Propuesta_Tecnica_RF_001.pdf',
+    documentFileName: 'Propuesta_Tecnica_Demo_001.pdf',
     documentFileSize: '2.4 MB',
     status: 'submitted',
     createdAt: '2026-11-15T10:00:00Z',
     updatedAt: '2026-11-18T14:30:00Z',
     assignedEvaluators: [
-      { id: 'eval-1', name: 'Dr. Roberto Vargas', status: 'pending' },
-      { id: 'eval-2', name: 'Dra. Sofía Castillo', status: 'pending' },
+      { id: 'eval-1', name: 'Dr. Roberto Vargas', status: 'completed', score: 90 },
+      { id: 'eval-2', name: 'Dra. Sofía Castillo', status: 'completed', score: 88 },
     ],
     feedbackNotes: [],
   },
   {
-    id: 'prop-002',
-    code: 'RF-2026-002',
-    title: 'Optimización de Memoria en Arquitecturas de Microservicios para Datos Genómicos',
+    id: 'demo-prop-002',
+    code: 'DEMO-2026-002',
+    title: '[DEMO] Optimización de Memoria en Microservicios para Datos Genómicos',
     researchArea: 'Bioinformática y Cómputo de Alto Rendimiento',
-    abstract: 'Análisis de cuellos de botella en el procesamiento distribuido de secuencias genéticas mediante Rust y WebAssembly en contenedores ligeros.',
+    abstract: 'Análisis demostrativo de procesamiento distribuido de secuencias genéticas mediante Rust y WebAssembly.',
     principalInvestigator: {
-      id: 'usr-inv-1',
+      id: 'usr-inv-demo',
       name: 'Dra. Elena Ramos Morales',
       email: 'elena.ramos@investigacion.edu.mx',
     },
     collaborators: ['Manuel Ríos (Estudiante de Posgrado)'],
     budget: 95000,
     durationMonths: 6,
-    documentFileName: 'Borrador_Genomica_2026.pdf',
+    documentFileName: 'Borrador_Genomica_Demo.pdf',
     documentFileSize: '1.8 MB',
     status: 'draft',
     createdAt: '2026-11-20T08:15:00Z',
     updatedAt: '2026-11-22T17:00:00Z',
     feedbackNotes: [],
   },
-  {
-    id: 'prop-003',
-    code: 'RF-2026-003',
-    title: 'Plataforma Distribuida de Trazabilidad Académica con Criterios de Transparencia Abierta',
-    researchArea: 'Sistemas de Información y Gobernanza de Datos',
-    abstract: 'Implementación de un repositorio de evidencias inmutables para el seguimiento de entregables científicos y verificación por pares.',
-    principalInvestigator: {
-      id: 'usr-inv-2',
-      name: 'Dr. Alejandro Torres',
-      email: 'alejandro.torres@investigacion.edu.mx',
-    },
-    collaborators: ['Ana Valenzuela', 'Dra. Elena Ramos Morales'],
-    budget: 240000,
-    durationMonths: 18,
-    documentFileName: 'Trazabilidad_Academica_RF003.pdf',
-    documentFileSize: '3.1 MB',
-    status: 'approved',
-    createdAt: '2026-10-01T09:00:00Z',
-    updatedAt: '2026-11-10T12:00:00Z',
-    feedbackNotes: [
-      {
-        author: 'Comité Institucional de Investigación',
-        role: 'Coordinación',
-        date: '2026-11-10',
-        comment: 'Propuesta aprobada con puntaje promedio de 92/100. Se autoriza inicio de actividades y liberación del primer hito.',
-        decision: 'approved',
-      },
-    ],
-  },
 ];
 
 export const proposalService = {
   /**
    * Obtiene la lista de propuestas.
-   * Filtra en frontend si se especifica el investigador o rol.
+   * En producción/modo oficial consulta estrictamente el backend.
+   * Si falla la petición HTTP, propaga el error (no retorna datos simulados silenciosos).
    */
   async getProposals(params?: { userEmail?: string; isCoordinator?: boolean }): Promise<Proposal[]> {
-    try {
-      const response = await api.get<{ message?: string; proposals: Proposal[] }>('/api/proposals');
-      return response.data.proposals;
-    } catch {
-      // [FALLBACK CONTRACT]: mientras el backend no cuente con la ruta /api/proposals
-      let result = [...mockProposalsStorage];
+    if (isDemoModeEnabled()) {
+      let result = [...demoProposalsFixture];
       if (params && !params.isCoordinator && params.userEmail) {
         result = result.filter(
           (p) =>
             p.principalInvestigator.email.toLowerCase() === params.userEmail?.toLowerCase() ||
-            p.collaborators.some((c) => c.toLowerCase().includes(params.userEmail?.toLowerCase() || '')),
+            p.collaborators.some((c) =>
+              c.toLowerCase().includes(params.userEmail?.toLowerCase() || ''),
+            ),
         );
       }
       return result;
     }
+
+    const response = await api.get<{ message?: string; proposals: Proposal[] }>(
+      '/api/proposals',
+    );
+    return response.data.proposals;
   },
 
   /**
    * Obtiene el detalle de una propuesta por ID.
+   * Propaga errores reales del backend (404, 500, etc.).
    */
   async getProposalById(id: string): Promise<Proposal | null> {
-    try {
-      const response = await api.get<{ message?: string; proposal: Proposal }>(`/api/proposals/${id}`);
-      return response.data.proposal;
-    } catch {
-      const found = mockProposalsStorage.find((p) => p.id === id);
+    if (isDemoModeEnabled()) {
+      const found = demoProposalsFixture.find((p) => p.id === id);
       return found ? { ...found } : null;
     }
+
+    const response = await api.get<{ message?: string; proposal: Proposal }>(
+      `/api/proposals/${id}`,
+    );
+    return response.data.proposal;
   },
 
   /**
    * Crea una nueva propuesta técnica (en borrador o enviada).
+   * Requiere confirmación real del servidor backend; nunca simula persistencia en producción.
    */
   async createProposal(
     payload: CreateProposalPayload,
     author: { id: string; name: string; email: string },
   ): Promise<Proposal> {
-    try {
-      const formData = new FormData();
-      formData.append('title', payload.title);
-      formData.append('researchArea', payload.researchArea);
-      formData.append('abstract', payload.abstract);
-      formData.append('collaborators', JSON.stringify(payload.collaborators));
-      formData.append('budget', String(payload.budget));
-      formData.append('durationMonths', String(payload.durationMonths));
-      formData.append('status', payload.status || 'draft');
-      if (payload.documentFile) {
-        formData.append('document', payload.documentFile);
-      }
-
-      const response = await api.post<{ message?: string; proposal: Proposal }>(
-        '/api/proposals',
-        formData,
-        { headers: { 'Content-Type': 'multipart/form-data' } },
-      );
-      return response.data.proposal;
-    } catch {
-      // Fallback local mock
-      const newCode = `RF-2026-${String(mockProposalsStorage.length + 1).padStart(3, '0')}`;
-      const newProposal: Proposal = {
-        id: `prop-${Date.now()}`,
-        code: newCode,
-        title: payload.title,
+    if (isDemoModeEnabled()) {
+      const demoProposal: Proposal = {
+        id: `demo-prop-${Date.now()}`,
+        code: `DEMO-2026-${String(demoProposalsFixture.length + 1).padStart(3, '0')}`,
+        title: `[DEMO] ${payload.title}`,
         researchArea: payload.researchArea,
         abstract: payload.abstract,
         principalInvestigator: author,
@@ -176,27 +135,43 @@ export const proposalService = {
         assignedEvaluators: [],
         feedbackNotes: [],
       };
-      mockProposalsStorage.unshift(newProposal);
-      return newProposal;
+      demoProposalsFixture.unshift(demoProposal);
+      return demoProposal;
     }
+
+    const formData = new FormData();
+    formData.append('title', payload.title);
+    formData.append('researchArea', payload.researchArea);
+    formData.append('abstract', payload.abstract);
+    formData.append('collaborators', JSON.stringify(payload.collaborators));
+    formData.append('budget', String(payload.budget));
+    formData.append('durationMonths', String(payload.durationMonths));
+    formData.append('status', payload.status || 'draft');
+    if (payload.documentFile) {
+      formData.append('document', payload.documentFile);
+    }
+
+    const response = await api.post<{ message?: string; proposal: Proposal }>(
+      '/api/proposals',
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    return response.data.proposal;
   },
 
   /**
-   * Actualiza una propuesta existente (solo permitido si está en borrador o cambios requeridos).
+   * Actualiza una propuesta existente.
    */
-  async updateProposal(id: string, payload: Partial<CreateProposalPayload>): Promise<Proposal> {
-    try {
-      const response = await api.put<{ message?: string; proposal: Proposal }>(
-        `/api/proposals/${id}`,
-        payload,
-      );
-      return response.data.proposal;
-    } catch {
-      const index = mockProposalsStorage.findIndex((p) => p.id === id);
+  async updateProposal(
+    id: string,
+    payload: Partial<CreateProposalPayload>,
+  ): Promise<Proposal> {
+    if (isDemoModeEnabled()) {
+      const index = demoProposalsFixture.findIndex((p) => p.id === id);
       if (index === -1) {
-        throw new Error('Propuesta no encontrada');
+        throw new Error('Propuesta no encontrada en modo demo.');
       }
-      const existing = mockProposalsStorage[index];
+      const existing = demoProposalsFixture[index];
       const updated: Proposal = {
         ...existing,
         title: payload.title ?? existing.title,
@@ -208,42 +183,50 @@ export const proposalService = {
         documentFileName: payload.documentFile?.name ?? existing.documentFileName,
         updatedAt: new Date().toISOString(),
       };
-      mockProposalsStorage[index] = updated;
+      demoProposalsFixture[index] = updated;
       return updated;
     }
+
+    const response = await api.put<{ message?: string; proposal: Proposal }>(
+      `/api/proposals/${id}`,
+      payload,
+    );
+    return response.data.proposal;
   },
 
   /**
-   * Cambia el estado de una propuesta a enviada (submitted).
+   * Envía formalmente una propuesta a evaluación institucional.
+   * Operación institucional crítica: no genera confirmación artificial si el backend no respondió.
    */
   async submitProposal(id: string): Promise<Proposal> {
-    try {
-      const response = await api.post<{ message?: string; proposal: Proposal }>(
-        `/api/proposals/${id}/submit`,
-      );
-      return response.data.proposal;
-    } catch {
-      const index = mockProposalsStorage.findIndex((p) => p.id === id);
+    if (isDemoModeEnabled()) {
+      const index = demoProposalsFixture.findIndex((p) => p.id === id);
       if (index === -1) {
-        throw new Error('Propuesta no encontrada');
+        throw new Error('Propuesta de demostración no encontrada.');
       }
-      mockProposalsStorage[index].status = 'submitted';
-      mockProposalsStorage[index].updatedAt = new Date().toISOString();
-      return { ...mockProposalsStorage[index] };
+      demoProposalsFixture[index].status = 'submitted';
+      demoProposalsFixture[index].updatedAt = new Date().toISOString();
+      return { ...demoProposalsFixture[index] };
     }
+
+    const response = await api.post<{ message?: string; proposal: Proposal }>(
+      `/api/proposals/${id}/submit`,
+    );
+    return response.data.proposal;
   },
 
   /**
    * Elimina un borrador de propuesta.
    */
   async deleteProposal(id: string): Promise<void> {
-    try {
-      await api.delete(`/api/proposals/${id}`);
-    } catch {
-      const index = mockProposalsStorage.findIndex((p) => p.id === id);
+    if (isDemoModeEnabled()) {
+      const index = demoProposalsFixture.findIndex((p) => p.id === id);
       if (index !== -1) {
-        mockProposalsStorage.splice(index, 1);
+        demoProposalsFixture.splice(index, 1);
       }
+      return;
     }
+
+    await api.delete(`/api/proposals/${id}`);
   },
 };
