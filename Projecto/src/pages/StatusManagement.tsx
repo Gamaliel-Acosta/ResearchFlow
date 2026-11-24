@@ -85,7 +85,20 @@ export default function StatusManagement() {
   }, []);
 
   useEffect(() => {
-    void loadUsers();
+    let active = true;
+
+    const initialize = async () => {
+      await Promise.resolve();
+      if (active) {
+        await loadUsers();
+      }
+    };
+
+    void initialize();
+
+    return () => {
+      active = false;
+    };
   }, [loadUsers]);
 
   const filteredUsers = useMemo(() => {

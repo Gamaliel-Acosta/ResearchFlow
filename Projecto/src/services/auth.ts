@@ -1,11 +1,7 @@
 import api from './api';
+import type { AuthUser } from '../types/auth';
 
-export interface AuthUser {
-  id: string;
-  name: string;
-  email: string;
-  roles: string[];
-}
+export type { AuthUser };
 
 interface AuthResponse {
   message?: string;

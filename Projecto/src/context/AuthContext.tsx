@@ -1,21 +1,12 @@
 import {
-  createContext,
-  useContext,
+  useCallback,
   useEffect,
   useState,
   type ReactNode,
 } from 'react';
-
-import { authService, type AuthUser } from '../services/auth';
-
-interface AuthContextType {
-  user: AuthUser | null;
-  loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+import { authService } from '../services/auth';
+import type { AuthUser, RoleCode } from '../types/auth';
+import { AuthContext } from './AuthContextCore';
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -24,6 +15,11 @@ interface AuthProviderProps {
 export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+
+  const clearSessionNotice = useCallback(() => {
+    setSessionNotice(null);
+  }, []);
 
   // Comprobar si existe una sesión al iniciar la aplicación.
   useEffect(() => {
@@ -47,8 +43,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
         }
       });
 
+    // Escuchar eventos de sesión revocada o expirada disparados por Axios interceptor
+    const handleSessionExpired = (e: Event) => {
+      const customEvent = e as CustomEvent<{ message?: string }>;
+      setUser(null);
+      setSessionNotice(
+        customEvent.detail?.message ||
+          'Tu sesión ha expirado. Por favor, ingresa tus credenciales nuevamente.',
+      );
+    };
+
+    window.addEventListener('auth:session-expired', handleSessionExpired);
+
     return () => {
       active = false;
+      window.removeEventListener('auth:session-expired', handleSessionExpired);
     };
   }, []);
 
@@ -56,28 +65,50 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const login = async (email: string, password: string) => {
     const authenticatedUser = await authService.login(email, password);
     setUser(authenticatedUser);
+    setSessionNotice(null);
   };
 
   // Cerrar sesión.
   const logout = async () => {
-    await authService.logout();
-    setUser(null);
+    try {
+      await authService.logout();
+    } finally {
+      setUser(null);
+      setSessionNotice(null);
+    }
   };
 
+  // Helpers de comprobación de roles
+  const hasRole = useCallback(
+    (role: RoleCode): boolean => {
+      if (!user || !user.roles) return false;
+      return user.roles.includes(role);
+    },
+    [user],
+  );
+
+  const hasAnyRole = useCallback(
+    (roles: RoleCode[]): boolean => {
+      if (!user || !user.roles) return false;
+      return roles.some((role) => user.roles.includes(role));
+    },
+    [user],
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        sessionNotice,
+        login,
+        logout,
+        hasRole,
+        hasAnyRole,
+        clearSessionNotice,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
-}
-
-// Hook para acceder a la autenticación desde cualquier componente.
-export function useAuth(): AuthContextType {
-  const context = useContext(AuthContext);
-
-  if (!context) {
-    throw new Error('useAuth debe utilizarse dentro de un AuthProvider.');
-  }
-
-  return context;
 }
