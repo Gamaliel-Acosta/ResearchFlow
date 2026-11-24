@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use InvalidArgumentException;
@@ -62,6 +63,21 @@ class User extends Authenticatable
         );
     }
 
+    public function proposals(): HasMany
+    {
+        return $this->hasMany(Proposal::class, 'researcher_id');
+    }
+
+    public function assignedProposalRevisions(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            ProposalRevision::class,
+            'proposal_revision_evaluators',
+            'evaluator_id',
+            'proposal_revision_id'
+        );
+    }
+
     /**
      * Check whether the user has a specific role.
      */
@@ -104,7 +120,7 @@ class User extends Authenticatable
 
         $changes = $this->roles()->syncWithoutDetaching($roleIds);
 
-        if (!empty($changes['attached'])) {
+        if (! empty($changes['attached'])) {
             $this->revokeSessions();
         }
     }
@@ -120,8 +136,8 @@ class User extends Authenticatable
         $changes = $this->roles()->sync($roleIds);
 
         if (
-            !empty($changes['attached']) ||
-            !empty($changes['detached'])
+            ! empty($changes['attached']) ||
+            ! empty($changes['detached'])
         ) {
             $this->revokeSessions();
         }
@@ -135,7 +151,7 @@ class User extends Authenticatable
     {
         $roleModel = Role::where('code', $role)->first();
 
-        if (!$roleModel) {
+        if (! $roleModel) {
             throw new InvalidArgumentException(
                 'El rol especificado no existe.'
             );
@@ -159,7 +175,7 @@ class User extends Authenticatable
 
         $invalidRoles = array_diff($roles, Role::CODES);
 
-        if (!empty($invalidRoles)) {
+        if (! empty($invalidRoles)) {
             throw new InvalidArgumentException(
                 'Uno o más roles especificados no son válidos.'
             );

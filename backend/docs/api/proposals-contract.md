@@ -1,6 +1,12 @@
 # Contrato API - Propuestas de investigación
 
-Este documento define el contrato esperado para el módulo de propuestas y revisiones. Las rutas son de diseño futuro; no crean tablas, modelos ni controladores en esta tarea.
+Este documento define el contrato del módulo de propuestas y revisiones implementado inicialmente.
+
+## Estado de implementación
+
+- Implementados: listado, consulta, creación, edición de borradores, estado, historial de revisiones, envío, revisión individual y corrección mediante nueva revisión.
+- Pendiente: documentos de revisión, observaciones/retroalimentación liberadas, ámbito institucional de coordinadores y asignación administrativa de evaluadores.
+- No implementado: activación de proyectos, rúbricas, evaluaciones institucionales, miembros de proyectos y evidencias confidenciales.
 
 ## Convenciones generales
 
@@ -119,7 +125,9 @@ Las revisiones representan instancias enviadas e evaluables. Una revisión envia
 ## 6. Enviar propuesta a evaluación
 
 - **Método:** `POST`
-- **Ruta:** `/api/proposals/{proposal}/revisions/{revision}/submit`
+- **Rutas implementadas:**
+  - `/api/proposals/{proposal}/revisions/{revision}/submit`
+  - `/api/proposals/{proposal}/submit` como acceso abreviado a la revisión vigente
 - **Rol autorizado:** `researcher` propietario
 - **Body:** opcionalmente una confirmación o comentarios administrativos permitidos.
 - **Respuesta `200`:** revisión cambia a estado enviado.
@@ -128,6 +136,7 @@ Las revisiones representan instancias enviadas e evaluables. Una revisión envia
   - La revisión debe estar en borrador.
   - El envío debe crear una transición de estado válida.
 - **Restricciones:** no aceptar cambios posteriores a una revisión enviada. Cualquier corrección debe crear una revisión nueva.
+- **Implementación adicional:** solo la revisión vigente puede enviarse. Una revisión enviada se marca como inmutable y no tiene endpoints de edición.
 
 ## 7. Consultar estado
 
@@ -170,3 +179,10 @@ Las revisiones representan instancias enviadas e evaluables. Una revisión envia
 ## Dependencias futuras
 
 Una implementación posterior deberá incorporar modelos de propuestas y revisiones, estados y transiciones auditables, documentos con clasificación, membresías, asignaciones de evaluadores, rúbricas, evaluaciones y decisiones institucionales.
+
+## Ambigüedades pendientes
+
+- El repositorio no define una entidad ni un campo para el ámbito institucional de coordinadores. Por seguridad, los coordinadores no reciben acceso académico hasta que exista una regla verificable de ámbito.
+- El repositorio no define una estructura de liberación de observaciones o retroalimentación. El endpoint de feedback no se implementó.
+- La asignación de evaluadores usa la relación persistida `proposal_revision_evaluators`; no existe endpoint de asignación porque no fue definido en los contratos institucionales existentes.
+- Una asignación de evaluador solo concede acceso a esa revisión. Las revisiones anteriores no conceden automáticamente acceso a la revisión vigente corregida.
