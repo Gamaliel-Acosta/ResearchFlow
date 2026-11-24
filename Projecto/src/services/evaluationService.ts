@@ -115,6 +115,7 @@ export const evaluationService = {
           id: proposalId,
           code: 'DEMO-RES',
           title: 'Propuesta en modo demo',
+          description: 'Resumen demo',
           researchArea: 'General',
           abstract: 'Resumen demo',
           principalInvestigator: { id: 'usr-demo', name: 'Investigador', email: 'inv@demo.edu' },
