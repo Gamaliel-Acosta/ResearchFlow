@@ -150,8 +150,10 @@ export default function ProposalSubmission() {
 
       const payload: CreateProposalPayload = {
         title: title.trim(),
-        researchArea,
+        description: abstract.trim(),
         abstract: abstract.trim(),
+        category: researchArea,
+        researchArea,
         collaborators,
         budget: Number(budget),
         durationMonths: Number(durationMonths),
@@ -159,11 +161,7 @@ export default function ProposalSubmission() {
         status: statusTarget,
       };
 
-      await proposalService.createProposal(payload, {
-        id: user?.id || 'usr-current',
-        name: user?.name || 'Investigador Principal',
-        email: user?.email || 'investigador@universidad.edu.mx',
-      });
+      await proposalService.createProposal(payload);
 
       setSuccess(
         statusTarget === 'draft'
@@ -184,13 +182,13 @@ export default function ProposalSubmission() {
     }
   };
 
-  const handleSubmitDraft = async (proposalId: string) => {
+  const handleSubmitDraft = async (proposalId: string, revisionId?: string) => {
     if (!window.confirm('¿Confirmas el envío de esta propuesta a evaluación institucional?')) {
       return;
     }
     try {
       setError('');
-      await proposalService.submitProposal(proposalId);
+      await proposalService.submitProposal(proposalId, revisionId);
       setSuccess('La propuesta ha sido enviada formalmente al comité evaluador.');
       void loadData();
     } catch (err) {
@@ -367,7 +365,7 @@ export default function ProposalSubmission() {
                           <button
                             type="button"
                             className="btn-action primary-submit"
-                            onClick={() => void handleSubmitDraft(prop.id)}
+                            onClick={() => void handleSubmitDraft(prop.id, prop.activeRevisionId)}
                           >
                             Enviar
                           </button>

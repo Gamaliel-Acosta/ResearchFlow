@@ -17,12 +17,105 @@ export interface EvaluationRecord {
   comments?: string;
 }
 
+/**
+ * Contratos directos alineados con backend/docs/api/proposals-contract.md
+ */
+
+// Sección 3: Crear propuesta (POST /api/proposals)
+export interface ProposalCreatePayload {
+  title: string;
+  description: string;
+  category?: string;
+  metadata?: Record<string, unknown>;
+}
+
+// Sección 4: Editar borrador (PATCH /api/proposals/{proposal})
+export interface ProposalUpdatePayload {
+  title?: string;
+  description?: string;
+  category?: string;
+  metadata?: Record<string, unknown>;
+}
+
+// Sección 5: Revisiones (POST, GET /api/proposals/{proposal}/revisions)
+export interface ProposalRevision {
+  id: string;
+  proposal_id: string;
+  revision_number?: number;
+  status: 'draft' | 'submitted' | 'in_review' | 'changes_requested' | 'approved' | 'rejected';
+  submitted_at?: string | null;
+  documents?: {
+    id?: string;
+    name: string;
+    url?: string;
+    size?: string;
+    classification?: string;
+  }[];
+  metadata?: Record<string, unknown>;
+  created_at?: string;
+  updated_at?: string;
+}
+
+// Sección 7: Consultar estado (GET /api/proposals/{proposal}/status)
+export interface ProposalStatusResponse {
+  proposal_status: ProposalStatus;
+  revision_status?: string;
+  revision_id?: string;
+  submitted_at?: string | null;
+}
+
+// Sección 8: Consultar observaciones y retroalimentación (GET /api/proposals/{proposal}/feedback)
+export interface ProposalFeedbackItem {
+  id?: string;
+  author?: string;
+  role?: string;
+  date?: string;
+  comments: string;
+  verdict?: 'approved' | 'changes_requested' | 'rejected';
+  decision?: string;
+}
+
+export interface ProposalFeedbackResponse {
+  revision_id: string;
+  feedback: ProposalFeedbackItem[];
+}
+
+// Respuesta de recurso único del backend
+export interface ProposalBackendResponse {
+  id: string;
+  title: string;
+  description: string;
+  category?: string;
+  metadata?: Record<string, unknown>;
+  status: ProposalStatus;
+  created_at?: string;
+  updated_at?: string;
+  owner?: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  revisions?: ProposalRevision[];
+}
+
+// Respuesta de lista (GET /api/proposals) según contrato: { "data": [], "meta": {} }
+export interface ProposalListResponse {
+  data: ProposalBackendResponse[];
+  meta?: Record<string, unknown>;
+}
+
+/**
+ * Modelo de propuesta enriquecido para interfaces de usuario
+ */
 export interface Proposal {
   id: string;
   code: string;
   title: string;
-  researchArea: string;
-  abstract: string;
+  description: string; // Campo canónico del contrato
+  abstract?: string;   // Alias compatible con descripción
+  category?: string;   // Campo canónico del contrato
+  researchArea: string;// Alias de categoría
+  metadata?: Record<string, unknown>;
   principalInvestigator: {
     id: string;
     name: string;
@@ -37,6 +130,7 @@ export interface Proposal {
   createdAt: string;
   updatedAt: string;
   activeRevisionId?: string;
+  revisions?: ProposalRevision[];
   evaluations?: EvaluationRecord[];
   coordinatorDecision?: {
     coordinatorName: string;
@@ -60,8 +154,9 @@ export interface Proposal {
 }
 
 /**
- * BR-01: La activación requiere dos evaluaciones favorables de evaluadores distintos
- * sobre la misma revisión vigente y una decisión favorable del coordinador.
+ * BR-01: La activación de un proyecto requiere al menos dos evaluaciones favorables
+ * de evaluadores distintos, asignados a la misma revisión vigente, además de una
+ * decisión favorable del coordinador.
  */
 export function validateBR01Activation(proposal: Proposal): {
   isEligible: boolean;
@@ -74,7 +169,7 @@ export function validateBR01Activation(proposal: Proposal): {
 
   if (distinctEvaluators.size < 2) {
     reasons.push(
-      `BR-01: Requiere al menos dos evaluaciones favorables de evaluadores distintos sobre la revisión vigente (registradas: ${distinctEvaluators.size}).`,
+      `BR-01: Requiere al menos dos evaluaciones favorables de evaluadores distintos asignados a la misma revisión vigente (actualmente: ${distinctEvaluators.size} registradas).`,
     );
   }
 
@@ -83,7 +178,7 @@ export function validateBR01Activation(proposal: Proposal): {
     proposal.coordinatorDecision.verdict !== 'approved'
   ) {
     reasons.push(
-      'BR-01: Requiere una resolución institucional favorable emitida por el Coordinador.',
+      'BR-01: Requiere una decisión institucional favorable emitida por el Coordinador.',
     );
   }
 
@@ -185,8 +280,8 @@ export interface ResearchProject {
 }
 
 /**
- * BR-02: El acceso de estudiantes a evidencias confidenciales requiere membresía activa
- * y debe desaparecer cuando esta se desactiva.
+ * BR-02: Los estudiantes solamente pueden acceder a evidencias confidenciales
+ * cuando tienen una membresía activa en el proyecto.
  */
 export function checkStudentConfidentialAccess(
   project: ResearchProject,
