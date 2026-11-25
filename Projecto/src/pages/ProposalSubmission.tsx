@@ -3,6 +3,7 @@ import { useAuth } from '../context/useAuth';
 import { proposalService, type CreateProposalPayload } from '../services/proposalService';
 import type { Proposal, ProposalStatus } from '../types/proposals';
 import { getApiErrorMessage } from '../utils/apiErrors';
+import ResearcherFeedbackView from '../components/evaluations/ResearcherFeedbackView';
 import './ProposalSubmission.css';
 
 const researchAreas = [
@@ -608,22 +609,8 @@ export default function ProposalSubmission() {
                 </div>
               )}
 
-              {selectedProposal.feedbackNotes && selectedProposal.feedbackNotes.length > 0 && (
-                <div style={{ borderTop: '1px solid #e7ebf1', paddingTop: '14px' }}>
-                  <strong style={{ fontSize: '12px', color: '#101b2d', display: 'block', marginBottom: '8px' }}>
-                    RETROALIMENTACIÓN INSTITUCIONAL
-                  </strong>
-                  {selectedProposal.feedbackNotes.map((note, idx) => (
-                    <div key={idx} style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '8px', padding: '12px', marginBottom: '8px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#166534', marginBottom: '4px' }}>
-                        <span>{note.author} ({note.role})</span>
-                        <span>{note.date}</span>
-                      </div>
-                      <p style={{ margin: 0, fontSize: '12px', color: '#14532d' }}>{note.comment}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {/* Retroalimentación Institucional Oficial */}
+              <ResearcherFeedbackView proposal={selectedProposal} />
             </div>
             <div className="modal-footer">
               <button
