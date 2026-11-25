@@ -7,6 +7,7 @@ import {
   type EvaluationAssignment,
 } from '../../types/evaluations';
 import { type Proposal } from '../../types/proposals';
+import type { ProjectActivationReadiness } from '../../types/projects';
 import { getApiErrorMessage } from '../../utils/apiErrors';
 import './CoordinatorEvaluationViewer.css';
 
@@ -27,8 +28,11 @@ export default function CoordinatorEvaluationViewer({
   const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
   const [decisions, setDecisions] = useState<CoordinatorDecision[]>([]);
   const [assignments, setAssignments] = useState<EvaluationAssignment[]>([]);
+  const [activationReadiness, setActivationReadiness] =
+    useState<ProjectActivationReadiness | null>(null);
+  const [readinessProposalId, setReadinessProposalId] = useState('');
+  const [isActivating, setIsActivating] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
-  const [detailsLoaded, setDetailsLoaded] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
   );
@@ -60,7 +64,6 @@ export default function CoordinatorEvaluationViewer({
       setEvaluations([]);
       setDecisions([]);
       setAssignments([]);
-      setDetailsLoaded(false);
       const revisionId = selectedProposal.activeRevisionId;
       if (!revisionId) {
         setStatusMessage({
@@ -113,11 +116,7 @@ export default function CoordinatorEvaluationViewer({
             );
           }
 
-          if (errors.length > 0) {
-            setStatusMessage({ type: 'error', text: errors.join(' ') });
-          } else {
-            setDetailsLoaded(true);
-          }
+          if (errors.length > 0) setStatusMessage({ type: 'error', text: errors.join(' ') });
         }
       } catch (err) {
         if (active) {
@@ -137,6 +136,31 @@ export default function CoordinatorEvaluationViewer({
       active = false;
     };
   }, [selectedProposal]);
+
+  const activationProposalId = selectedProposal?.id ?? '';
+  useEffect(() => {
+    if (!activationProposalId) return;
+    let active = true;
+    evaluationService.getActivationReadiness(activationProposalId)
+      .then((readiness) => {
+        if (active) {
+          setActivationReadiness(readiness);
+          setReadinessProposalId(activationProposalId);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setStatusMessage({
+            type: 'error',
+            text: getApiErrorMessage(err, 'No fue posible consultar el estado BR-01 en el servidor.'),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activationProposalId]);
 
   const activeRevisionId = selectedProposal?.activeRevisionId || '';
 
@@ -250,6 +274,8 @@ export default function CoordinatorEvaluationViewer({
         activeRevisionId,
       );
       setDecisions(updatedDecisions);
+      setActivationReadiness(await evaluationService.getActivationReadiness(selectedProposal.id));
+      setReadinessProposalId(selectedProposal.id);
       onRefresh();
     } catch (err) {
       setStatusMessage({
@@ -264,17 +290,35 @@ export default function CoordinatorEvaluationViewer({
     }
   };
 
-  const distinctFavorableEvaluators = new Set(
-    evaluations
-      .filter((evaluation) => evaluation.status === 'submitted' && evaluation.verdict === 'favorable')
-      .map((evaluation) => evaluation.evaluator_id)
-      .filter((evaluatorId): evaluatorId is string => Boolean(evaluatorId)),
-  );
-  const latestDecision = decisions[decisions.length - 1];
-  const br01Ready =
-    Boolean(activeRevisionId) &&
-    distinctFavorableEvaluators.size >= 2 &&
-    latestDecision?.decision === 'favorable';
+  const currentReadiness =
+    readinessProposalId === selectedProposal?.id ? activationReadiness : null;
+  const favorableEvaluatorCount = currentReadiness?.favorable_evaluation_count ?? 0;
+  const br01Ready = currentReadiness?.ready ?? false;
+
+  const handleActivateProject = async () => {
+    if (!selectedProposal || !br01Ready || currentReadiness?.already_activated) return;
+    if (!window.confirm('¿Confirmas la activación del proyecto para esta propuesta?')) return;
+
+    setIsActivating(true);
+    setStatusMessage(null);
+    try {
+      const project = await evaluationService.activateProject(selectedProposal.id);
+      setStatusMessage({
+        type: 'success',
+        text: `Proyecto ${project.code} activado y vinculado con la revisión aprobada.`,
+      });
+      setActivationReadiness(await evaluationService.getActivationReadiness(selectedProposal.id));
+      setReadinessProposalId(selectedProposal.id);
+      onRefresh();
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: getApiErrorMessage(err, 'El servidor rechazó la activación BR-01.'),
+      });
+    } finally {
+      setIsActivating(false);
+    }
+  };
 
   return (
     <div className="coordinator-viewer-container">
@@ -367,7 +411,7 @@ export default function CoordinatorEvaluationViewer({
               <span
                 className={`br01-status-badge ${br01Ready ? 'success' : 'pending'}`}
               >
-                {!detailsLoaded
+                {!currentReadiness
                   ? 'Información de BR-01 no disponible'
                   : br01Ready
                     ? '✓ Cumple Requisitos BR-01'
@@ -384,31 +428,31 @@ export default function CoordinatorEvaluationViewer({
             <div className="br01-checklist">
               <div
                 className={`check-item ${
-                  distinctFavorableEvaluators.size >= 2 ? 'checked' : 'unchecked'
+                  favorableEvaluatorCount >= 2 ? 'checked' : 'unchecked'
                 }`}
               >
                 <span className="check-icon">
-                  {distinctFavorableEvaluators.size >= 2 ? '✓' : '✗'}
+                  {favorableEvaluatorCount >= 2 ? '✓' : '✗'}
                 </span>
                 <span>
                   Al menos 2 evaluaciones favorables de evaluadores distintos (Registradas:{' '}
-                  <strong>{distinctFavorableEvaluators.size}</strong>).
+                  <strong>{favorableEvaluatorCount}</strong>).
                 </span>
               </div>
 
               <div
                 className={`check-item ${
-                  latestDecision?.decision === 'favorable' ? 'checked' : 'unchecked'
+                  currentReadiness?.coordinator_decision?.decision === 'favorable' ? 'checked' : 'unchecked'
                 }`}
               >
                 <span className="check-icon">
-                  {latestDecision?.decision === 'favorable' ? '✓' : '✗'}
+                  {currentReadiness?.coordinator_decision?.decision === 'favorable' ? '✓' : '✗'}
                 </span>
                 <span>
                   Decisión institucional favorable emitida por el Coordinador (Actual:{' '}
                   <strong>
-                    {latestDecision
-                      ? latestDecision.decision.toUpperCase()
+                    {currentReadiness?.coordinator_decision
+                      ? currentReadiness.coordinator_decision.decision.toUpperCase()
                       : 'Ninguna registrada'}
                   </strong>
                   ).
@@ -418,12 +462,23 @@ export default function CoordinatorEvaluationViewer({
 
             <div className="br01-action-row">
               <p role="status">
-                {!detailsLoaded
+                {!currentReadiness
                   ? 'No se pudo determinar el estado de BR-01. Revisa los errores de acceso o conexión.'
                   : br01Ready
-                    ? 'Según los datos recibidos, cumple BR-01. La activación queda pendiente de la implementación del módulo de proyectos.'
+                    ? currentReadiness.already_activated
+                      ? 'Este expediente ya tiene un proyecto vinculado.'
+                      : 'El servidor confirma que se cumplen las condiciones BR-01.'
                     : 'Según los datos recibidos, todavía no cumple todas las condiciones de BR-01.'}
-                {' '}Este estado es informativo y no activa ni crea un proyecto.
+                {!currentReadiness?.already_activated && br01Ready && (
+                  <button
+                    type="button"
+                    className="btn-confirm"
+                    onClick={() => void handleActivateProject()}
+                    disabled={isActivating}
+                  >
+                    {isActivating ? 'Activando…' : 'Activar proyecto'}
+                  </button>
+                )}
               </p>
             </div>
           </div>

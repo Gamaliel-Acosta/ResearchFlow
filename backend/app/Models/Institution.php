@@ -49,4 +49,9 @@ class Institution extends Model
     {
         return $this->hasMany(Proposal::class);
     }
+
+    public function projects(): HasMany
+    {
+        return $this->hasMany(Project::class);
+    }
 }

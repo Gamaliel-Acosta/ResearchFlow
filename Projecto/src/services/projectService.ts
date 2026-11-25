@@ -1,240 +1,206 @@
-import { isDemoModeEnabled } from '../config/demoMode';
+import api from './api';
 import type {
+  EvidenceClassification,
+  ProjectEvidence,
+  ProjectMembership,
   ProjectMilestone,
+  ProjectStatus,
   ProjectTask,
+  ProjectTaskEvent,
+  ProjectTaskPriority,
+  ProjectTaskStatus,
   ResearchProject,
-  TaskStatus,
-} from '../types/proposals';
+} from '../types/projects';
 
-// Almacén de proyectos de demostración exclusivamente para desarrollo explícito (Demo Mode)
-const demoProjectsFixture: ResearchProject[] = [
-  {
-    id: 'demo-proj-001',
-    code: 'DEMO-PRJ-01',
-    title: '[DEMO] Auditoría Automatizada de Requisitos SPM',
-    principalInvestigatorName: 'Dra. Elena Ramos Morales',
-    startDate: '2026-01-15',
-    endDate: '2027-01-15',
-    status: 'active',
-    budgetApproved: 185000,
-    members: [
-      { id: 'usr-1', name: 'Dra. Elena Ramos Morales', email: 'elena.ramos@investigacion.edu.mx', role: 'researcher', active: true },
-      { id: 'usr-2', name: 'Carlos Méndez (Estudiante Activo)', email: 'carlos.mendez@universidad.edu.mx', role: 'student', active: true },
-      { id: 'usr-3', name: 'Estudiante Inactivo (BR-02)', email: 'estudiante.inactivo@universidad.edu.mx', role: 'student', active: false },
-    ],
-  },
-];
+interface ApiCollection<T> {
+  data: T[];
+}
 
-const demoMilestonesFixture: ProjectMilestone[] = [
-  {
-    id: 'demo-ms-01',
-    projectId: 'demo-proj-001',
-    title: 'Hito 1: Formalización de dataset de auditoría SPM',
-    description: 'Levantamiento de los 17 defectos de referencia.',
-    targetDate: '2026-03-31',
-    progressPercent: 100,
-    status: 'completed',
-    responsibleName: 'Dra. Elena Ramos Morales',
-  },
-  {
-    id: 'demo-ms-02',
-    projectId: 'demo-proj-001',
-    title: 'Hito 2: Implementación de RAG y Trazabilidad',
-    description: 'Pipeline de análisis con verificación documental estricta.',
-    targetDate: '2026-07-31',
-    progressPercent: 70,
-    status: 'in_progress',
-    responsibleName: 'Carlos Méndez',
-  },
-];
-
-const demoTasksFixture: ProjectTask[] = [
-  {
-    id: 'demo-task-001',
-    projectId: 'demo-proj-001',
-    milestoneId: 'demo-ms-02',
-    title: 'Extracción de requerimientos SPM en JSON estructurado',
-    description: 'Catalogar cláusulas contractuales.',
-    assignedToUser: {
-      id: 'usr-2',
-      name: 'Carlos Méndez (Estudiante)',
-      email: 'carlos.mendez@universidad.edu.mx',
-      role: 'student',
-    },
-    priority: 'high',
-    status: 'in_progress',
-    dueDate: '2026-12-01',
-    isConfidential: true,
-    deliverableEvidence: {
-      id: 'demo-ev-01',
-      fileName: 'Extractor_JSON_v1.zip',
-      fileSize: '4.8 MB',
-      submittedAt: '2026-11-20T14:00:00Z',
-      submittedBy: 'Carlos Méndez (Estudiante)',
-      description: 'Script y dataset de pruebas procesadas.',
-      isConfidential: true,
-      validationStatus: 'approved',
-      feedback: 'Validado por la investigadora principal.',
-    },
-  },
-  {
-    id: 'demo-task-002',
-    projectId: 'demo-proj-001',
-    milestoneId: 'demo-ms-02',
-    title: 'Matriz de verificación técnica para requisitos confidenciales',
-    description: 'Especificación interna del proyecto sujeta a confidencialidad institucional.',
-    assignedToUser: {
-      id: 'usr-2',
-      name: 'Carlos Méndez (Estudiante)',
-      email: 'carlos.mendez@universidad.edu.mx',
-      role: 'student',
-    },
-    priority: 'medium',
-    status: 'in_review',
-    dueDate: '2026-12-10',
-    isConfidential: true,
-    deliverableEvidence: {
-      id: 'demo-ev-02',
-      fileName: 'Matriz_Confidencial_SPM.pdf',
-      fileSize: '1.2 MB',
-      submittedAt: '2026-11-22T19:30:00Z',
-      submittedBy: 'Carlos Méndez (Estudiante)',
-      description: 'Matriz técnica de seguridad y acceso confidencial.',
-      isConfidential: true,
-      validationStatus: 'pending',
-    },
-  },
-];
-
-function projectsModuleUnavailable(): never {
-  throw new Error(
-    'El módulo de proyectos, membresías, tareas y evidencias aún no está implementado en el backend.',
-  );
+interface ApiItem<T> {
+  data: T;
 }
 
 export const projectService = {
-  /**
-   * Obtiene los proyectos autorizados para el usuario.
-   * En modo oficial, consulta el backend y propaga cualquier error HTTP.
-   */
   async getProjects(): Promise<ResearchProject[]> {
-    if (isDemoModeEnabled()) {
-      return [...demoProjectsFixture];
-    }
-
-    return projectsModuleUnavailable();
+    const response = await api.get<ApiCollection<ResearchProject>>('/api/projects');
+    return response.data.data;
   },
 
-  /**
-   * Obtiene los hitos asociados a un proyecto.
-   */
+  async getProject(projectId: string): Promise<ResearchProject> {
+    const response = await api.get<ApiItem<ResearchProject>>(`/api/projects/${projectId}`);
+    return response.data.data;
+  },
+
+  async updateProject(
+    projectId: string,
+    data: { title?: string; description?: string | null; status?: ProjectStatus },
+  ): Promise<ResearchProject> {
+    const response = await api.patch<ApiItem<ResearchProject>>(`/api/projects/${projectId}`, data);
+    return response.data.data;
+  },
+
+  async getMembers(projectId: string): Promise<ProjectMembership[]> {
+    const response = await api.get<ApiCollection<ProjectMembership>>(
+      `/api/projects/${projectId}/members`,
+    );
+    return response.data.data;
+  },
+
+  async getMembershipHistory(projectId: string): Promise<ProjectMembership[]> {
+    const response = await api.get<ApiCollection<ProjectMembership>>(
+      `/api/projects/${projectId}/memberships/history`,
+    );
+    return response.data.data;
+  },
+
+  async addMember(projectId: string, userId: string): Promise<ProjectMembership> {
+    const response = await api.post<ApiItem<ProjectMembership>>(
+      `/api/projects/${projectId}/members`,
+      { user_id: userId },
+    );
+    return response.data.data;
+  },
+
+  async deactivateMember(projectId: string, membershipId: string): Promise<ProjectMembership> {
+    const response = await api.delete<ApiItem<ProjectMembership>>(
+      `/api/projects/${projectId}/members/${membershipId}`,
+    );
+    return response.data.data;
+  },
+
+  async reactivateMember(projectId: string, membershipId: string): Promise<ProjectMembership> {
+    const response = await api.post<ApiItem<ProjectMembership>>(
+      `/api/projects/${projectId}/members/${membershipId}/reactivate`,
+    );
+    return response.data.data;
+  },
+
   async getMilestones(projectId: string): Promise<ProjectMilestone[]> {
-    if (isDemoModeEnabled()) {
-      return demoMilestonesFixture.filter((m) => m.projectId === projectId);
-    }
-
-    void projectId;
-    return projectsModuleUnavailable();
+    const response = await api.get<ApiCollection<ProjectMilestone>>(
+      `/api/projects/${projectId}/milestones`,
+    );
+    return response.data.data;
   },
 
-  /**
-   * Obtiene las tareas de un proyecto.
-   */
-  async getTasks(projectId?: string, userEmail?: string): Promise<ProjectTask[]> {
-    if (isDemoModeEnabled()) {
-      let filtered = [...demoTasksFixture];
-      if (projectId) {
-        filtered = filtered.filter((t) => t.projectId === projectId);
-      }
-      if (userEmail) {
-        filtered = filtered.filter(
-          (t) => t.assignedToUser.email.toLowerCase() === userEmail.toLowerCase(),
-        );
-      }
-      return filtered;
-    }
-
-    void projectId;
-    void userEmail;
-    return projectsModuleUnavailable();
+  async createMilestone(
+    projectId: string,
+    data: { title: string; description?: string; target_date?: string },
+  ): Promise<ProjectMilestone> {
+    const response = await api.post<ApiItem<ProjectMilestone>>(
+      `/api/projects/${projectId}/milestones`,
+      data,
+    );
+    return response.data.data;
   },
 
-  /**
-   * Actualiza el estado de una tarea asignada.
-   * Requiere confirmación del servidor.
-   */
-  async updateTaskStatus(taskId: string, status: TaskStatus): Promise<ProjectTask> {
-    if (isDemoModeEnabled()) {
-      const index = demoTasksFixture.findIndex((t) => t.id === taskId);
-      if (index === -1) throw new Error('Tarea de demostración no encontrada');
-      demoTasksFixture[index].status = status;
-      return { ...demoTasksFixture[index] };
-    }
-
-    void status;
-    return projectsModuleUnavailable();
+  async updateMilestone(
+    projectId: string,
+    milestoneId: string,
+    data: { title?: string; description?: string | null; target_date?: string | null },
+  ): Promise<ProjectMilestone> {
+    const response = await api.patch<ApiItem<ProjectMilestone>>(
+      `/api/projects/${projectId}/milestones/${milestoneId}`,
+      data,
+    );
+    return response.data.data;
   },
 
-  /**
-   * Carga una evidencia documental vinculada a una tarea.
-   * Requiere confirmación real de almacenamiento en el backend.
-   */
-  async uploadDeliverableEvidence(
-    taskId: string,
+  async getTasks(projectId: string): Promise<ProjectTask[]> {
+    const response = await api.get<ApiCollection<ProjectTask>>(
+      `/api/projects/${projectId}/tasks`,
+    );
+    return response.data.data;
+  },
+
+  async createTask(
+    projectId: string,
     data: {
-      file: File;
-      description: string;
-      submittedByName: string;
-      isConfidential?: boolean;
+      milestone_id?: string | null;
+      assigned_to: string;
+      title: string;
+      description?: string;
+      priority: ProjectTaskPriority;
+      due_date?: string;
     },
   ): Promise<ProjectTask> {
-    if (isDemoModeEnabled()) {
-      const index = demoTasksFixture.findIndex((t) => t.id === taskId);
-      if (index === -1) throw new Error('Tarea de demostración no encontrada');
-      demoTasksFixture[index].deliverableEvidence = {
-        id: `demo-ev-${Date.now()}`,
-        fileName: data.file.name,
-        fileSize: `${(data.file.size / (1024 * 1024)).toFixed(2)} MB`,
-        submittedAt: new Date().toISOString(),
-        submittedBy: data.submittedByName,
-        description: data.description,
-        isConfidential: Boolean(data.isConfidential),
-        validationStatus: 'pending',
-      };
-      demoTasksFixture[index].status = 'in_review';
-      return { ...demoTasksFixture[index] };
-    }
-
-    void data;
-    return projectsModuleUnavailable();
+    const response = await api.post<ApiItem<ProjectTask>>(
+      `/api/projects/${projectId}/tasks`,
+      data,
+    );
+    return response.data.data;
   },
 
-  /**
-   * Valida (aprueba o requiere ajustes) sobre una evidencia de entregable.
-   * Requiere confirmación real del backend.
-   */
-  async validateDeliverable(
+  async updateTask(
+    projectId: string,
     taskId: string,
-    approved: boolean,
-    feedback: string,
+    data: {
+      milestone_id?: string | null;
+      assigned_to?: string;
+      title?: string;
+      description?: string | null;
+      priority?: ProjectTaskPriority;
+      due_date?: string | null;
+    },
   ): Promise<ProjectTask> {
-    if (isDemoModeEnabled()) {
-      const index = demoTasksFixture.findIndex((t) => t.id === taskId);
-      if (index === -1 || !demoTasksFixture[index].deliverableEvidence) {
-        throw new Error('Evidencia de demostración no encontrada');
-      }
-      demoTasksFixture[index].deliverableEvidence!.validationStatus = approved
-        ? 'approved'
-        : 'rejected';
-      demoTasksFixture[index].deliverableEvidence!.feedback = feedback;
-      if (approved) {
-        demoTasksFixture[index].status = 'completed';
-      }
-      return { ...demoTasksFixture[index] };
-    }
+    const response = await api.patch<ApiItem<ProjectTask>>(
+      `/api/projects/${projectId}/tasks/${taskId}`,
+      data,
+    );
+    return response.data.data;
+  },
 
-    void approved;
-    void feedback;
-    return projectsModuleUnavailable();
+  async updateTaskStatus(
+    projectId: string,
+    taskId: string,
+    status: ProjectTaskStatus,
+  ): Promise<ProjectTask> {
+    const response = await api.patch<ApiItem<ProjectTask>>(
+      `/api/projects/${projectId}/tasks/${taskId}/status`,
+      { status },
+    );
+    return response.data.data;
+  },
+
+  async getTaskHistory(projectId: string, taskId: string): Promise<ProjectTaskEvent[]> {
+    const response = await api.get<ApiCollection<ProjectTaskEvent>>(
+      `/api/projects/${projectId}/tasks/${taskId}/history`,
+    );
+    return response.data.data;
+  },
+
+  async getEvidences(projectId: string): Promise<ProjectEvidence[]> {
+    const response = await api.get<ApiCollection<ProjectEvidence>>(
+      `/api/projects/${projectId}/evidences`,
+    );
+    return response.data.data;
+  },
+
+  async uploadEvidence(
+    projectId: string,
+    taskId: string,
+    data: { file: File; description: string; classification: EvidenceClassification },
+  ): Promise<ProjectEvidence> {
+    const form = new FormData();
+    form.append('file', data.file);
+    form.append('description', data.description);
+    form.append('classification', data.classification);
+    const response = await api.post<ApiItem<ProjectEvidence>>(
+      `/api/projects/${projectId}/tasks/${taskId}/evidences`,
+      form,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    return response.data.data;
+  },
+
+  async downloadEvidence(evidence: ProjectEvidence): Promise<void> {
+    const response = await api.get<Blob>(`/api/evidences/${evidence.id}/download`, {
+      responseType: 'blob',
+    });
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = evidence.file_name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 };

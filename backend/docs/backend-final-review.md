@@ -1,101 +1,33 @@
-# Revisión final del backend
+# Revisión de integración del backend
 
-Fecha: 2026-11-23
+## Alcance actual
 
-## Alcance
+ResearchFlow conserva Sanctum con sesiones, cookies y CSRF. Las rutas privadas exigen autenticación y cuentan activa; cambios de rol y desactivación de cuentas invalidan sesiones mediante `session_version`.
 
-Esta revisión verifica el backend existente antes de la integración con el frontend. No introduce módulos académicos ni reglas institucionales no definidas en el repositorio.
+Los contratos vigentes describen los endpoints reales de administración, propuestas, revisiones, evaluaciones, decisiones, proyectos, membresías, planificación y evidencias. No existe un endpoint genérico para crear proyectos: estos se crean únicamente al activar una propuesta que satisface BR-01.
 
-## Endpoints existentes
+## Autorización académica
 
-| Método | Ruta | Estado | Compatibilidad frontend |
-|---|---|---|---|
-| POST | `/api/login` | Implementado | Compatible con `authService.login` |
-| POST | `/api/logout` | Implementado | Compatible con `authService.logout` |
-| GET | `/api/me` | Implementado | Compatible con `authService.me` |
-| GET | `/api/admin/users` | Implementado | Compatible con `userManagementService.getUsers` |
-| POST | `/api/admin/users` | Implementado | Compatible con `userManagementService.createUser` |
-| PATCH | `/api/admin/users/{user}/status` | Implementado | Compatible con `userManagementService.updateStatus` |
-| PATCH | `/api/admin/users/{user}/roles` | Implementado | Compatible con `userManagementService.updateRoles` |
-| GET | `/sanctum/csrf-cookie` | Provisto por Laravel Sanctum | Compatible con `authService.login` |
+- Los investigadores solo gestionan sus propuestas y proyectos.
+- Los coordinadores operan dentro de las instituciones que tienen asignadas y activas.
+- Los estudiantes consultan proyectos mediante membresías activas y solo ven o actualizan el estado de sus tareas asignadas.
+- Las evidencias se autorizan en cada consulta y descarga; las confidenciales de estudiantes requieren membresía activa y asignación a la tarea.
+- `admin` no obtiene acceso académico por el rol administrativo por sí solo.
+- Los cambios de membresía conservan periodos históricos y revocar una membresía invalida el acceso en peticiones posteriores.
 
-## Compatibilidad con Sanctum
+Los detalles de autorización y rutas están en `roles-permissions.md` y en los contratos dentro de `docs/api/`.
 
-- El frontend utiliza cookies, `withCredentials`, XSRF y el guard `web`.
-- `auth:sanctum` protege las rutas privadas.
-- El login establece `session_version` en la sesión.
-- El middleware `session.version` rechaza sesiones cuya versión no coincide.
-- Las cuentas deshabilitadas reciben `403` en rutas protegidas.
-- El CORS permite `http://localhost:5173` y credenciales.
-- La URL de API está fijada a `http://localhost:8000`; debe parametrizarse en despliegues que no usen ese origen.
+## Reglas BR-01 y BR-02
 
-## Roles institucionales
+BR-01 se revalida en el backend durante una transacción: revisión vigente enviada, dos evaluaciones enviadas favorables de evaluadores distintos, decisión más reciente favorable y ámbito institucional del coordinador. La activación registra actor y fecha; una restricción única impide crear más de un proyecto por propuesta.
 
-Los roles están definidos y validados en `Role::CODES`:
+BR-02 se aplica en Laravel a metadatos y descargas. Los archivos se guardan en almacenamiento privado y se transmiten solo por una ruta autenticada. La política conservadora de clasificación está documentada en `api/evidences-contract.md`.
 
-- `researcher`
-- `student`
-- `evaluator`
-- `coordinator`
-- `admin`
+## Verificación disponible
 
-`RoleSeeder` usa `firstOrCreate` y es idempotente. `DatabaseSeeder` invoca el seeder sin crear usuarios administrativos o de prueba.
+- Backend: `php artisan test` — 99 pruebas y 350 assertions exitosas con SQLite en memoria.
+- Frontend: `npm run lint` y `npm run build` exitosos.
+- Rutas: `php artisan route:list --path=api` registra los endpoints documentados.
+- PostgreSQL: el servidor disponible reporta PostgreSQL 18.2, pero no se ejecutaron migraciones ni pruebas contra la base local habitual. Esa base contiene datos y el rol de aplicación no tiene permiso para crear una base aislada. Para probar PostgreSQL, un administrador debe aprovisionar una base de pruebas desechable y dar acceso al rol de pruebas; véase `../README.md`.
 
-## RBAC
-
-La implementación dispone de un middleware por roles y protege la administración con `role:admin`. Los códigos de RBAC-01 a RBAC-18 no aparecen documentados en el backend ni en el frontend y no puede verificarse su correspondencia uno a uno sin sus requisitos detallados.
-
-Coberturas verificables:
-
-- Usuario no autenticado: `401`.
-- Usuario sin rol autorizado: `403`.
-- Cuenta deshabilitada: `403`.
-- Definiciones de roles vacías o inválidas: `403`.
-- Usuarios con múltiples roles: se concede si poseen al menos uno de los roles requeridos.
-- Operaciones administrativas: exclusivas para `admin`.
-- Rutas de recursos académicos aún no existen y no deben crear reglas inventadas.
-
-## Reglas institucionales
-
-### BR-01
-
-No existen modelos, migraciones, endpoints, servicios ni políticas para proyectos, revisiones, evaluadores o decisiones institucionales. Por ello, no puede verificarse ni implementarse BR-01 sin definir rutas, estados y entidades concretas. No se reutilizan aprobaciones de revisiones anteriores.
-
-### BR-02
-
-No existe el módulo de membresías ni evidencias confidenciales. No puede verificarse BR-02 ni modificar su acceso con criterios no definidos.
-
-## Compatibilidad del frontend
-
-Los servicios existentes en Agent2 usan exactamente los siete endpoints implementados. El frontend no presenta llamadas API para propuestas, revisiones o retroalimentación. Estos módulos requieren contratos backend antes de implementarse:
-
-- listado y consulta de propuestas;
-- creación y edición de borradores;
-- gestión de revisiones;
-- envío a evaluación;
-- consulta de estado;
-- consulta de observaciones y retroalimentación.
-
-## Seguridad verificada
-
-- Validación de roles institucionales y rechazo de duplicados.
-- Sin `JWT`; Sanctum continúa siendo el mecanismo existente.
-- Cambios reales de roles incrementan `session_version`.
-- Desactivación real de cuentas incrementa `session_version`.
-- Estados sin cambios no revocan una sesión innecesariamente.
-- Desactivar la propia cuenta administrativa está bloqueado.
-- Las operaciones de administración usan binding por UUID y no confían en propietarios enviados por el frontend.
-- No se encontraron vulnerabilidades explotables concretas en el alcance revisado.
-
-## Pruebas
-
-Se agregaron pruebas de sesión de autenticación para:
-
-- login activo;
-- login de cuenta deshabilitada;
-- consulta de `/api/me`;
-- logout y posterior revocación.
-
-Se conservaron las pruebas existentes de RBAC, administración, estado, roles y `session_version`.
-
-Resultado final: 53 pruebas exitosas y 138 assertions.
+Estas verificaciones no sustituyen la prueba manual integral del flujo en navegador. No se modificó `.env`, no se publicó ningún cambio y se conservaron los commits preexistentes.

@@ -8,6 +8,11 @@ use App\Http\Controllers\Api\EvaluationAssignmentController;
 use App\Http\Controllers\Api\EvaluationRubricController;
 use App\Http\Controllers\Api\ProposalController;
 use App\Http\Controllers\Api\ProposalRevisionController;
+use App\Http\Controllers\Api\ProjectActivationController;
+use App\Http\Controllers\Api\ProjectController;
+use App\Http\Controllers\Api\ProjectEvidenceController;
+use App\Http\Controllers\Api\ProjectMembershipController;
+use App\Http\Controllers\Api\ProjectPlanningController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login']);
@@ -37,6 +42,61 @@ Route::middleware([
         '/proposals/{proposal}/feedback',
         [CoordinatorEvaluationController::class, 'feedback']
     );
+
+    Route::middleware('role:coordinator')->group(function () {
+        Route::get(
+            '/proposals/{proposal}/activation-readiness',
+            [ProjectActivationController::class, 'readiness']
+        );
+        Route::post(
+            '/proposals/{proposal}/activate',
+            [ProjectActivationController::class, 'activate']
+        );
+    });
+
+    Route::get('/projects', [ProjectController::class, 'index']);
+    Route::get('/projects/{project}', [ProjectController::class, 'show']);
+    Route::patch('/projects/{project}', [ProjectController::class, 'update']);
+
+    Route::get('/projects/{project}/members', [ProjectMembershipController::class, 'index']);
+    Route::get('/projects/{project}/memberships/history', [ProjectMembershipController::class, 'history']);
+    Route::post('/projects/{project}/members', [ProjectMembershipController::class, 'store']);
+    Route::delete(
+        '/projects/{project}/members/{membership}',
+        [ProjectMembershipController::class, 'deactivate']
+    );
+    Route::post(
+        '/projects/{project}/members/{membership}/reactivate',
+        [ProjectMembershipController::class, 'reactivate']
+    );
+
+    Route::get('/projects/{project}/milestones', [ProjectPlanningController::class, 'milestones']);
+    Route::post('/projects/{project}/milestones', [ProjectPlanningController::class, 'createMilestone']);
+    Route::patch(
+        '/projects/{project}/milestones/{milestone}',
+        [ProjectPlanningController::class, 'updateMilestone']
+    );
+    Route::get('/projects/{project}/tasks', [ProjectPlanningController::class, 'tasks']);
+    Route::post('/projects/{project}/tasks', [ProjectPlanningController::class, 'createTask']);
+    Route::patch(
+        '/projects/{project}/tasks/{task}',
+        [ProjectPlanningController::class, 'updateTask']
+    );
+    Route::patch(
+        '/projects/{project}/tasks/{task}/status',
+        [ProjectPlanningController::class, 'updateTaskStatus']
+    );
+    Route::get(
+        '/projects/{project}/tasks/{task}/history',
+        [ProjectPlanningController::class, 'taskHistory']
+    );
+
+    Route::get('/projects/{project}/evidences', [ProjectEvidenceController::class, 'index']);
+    Route::post(
+        '/projects/{project}/tasks/{task}/evidences',
+        [ProjectEvidenceController::class, 'store']
+    );
+    Route::get('/evidences/{evidence}/download', [ProjectEvidenceController::class, 'download']);
 
     Route::prefix('proposals/{proposal}/revisions/{revision}')
         ->middleware('role:coordinator')

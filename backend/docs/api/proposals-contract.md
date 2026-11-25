@@ -4,9 +4,8 @@ Este documento define el contrato del módulo de propuestas y revisiones impleme
 
 ## Estado de implementación
 
-- Implementados: listado y consulta por alcance, creación y edición de borradores, estado, historial de revisiones, envío, corrección mediante nueva revisión, evaluaciones y decisiones institucionales. El contrato de evaluación está en `evaluations-contract.md`.
+- Implementados: listado y consulta por alcance, creación y edición de borradores, estado, historial de revisiones, envío, corrección mediante nueva revisión, evaluaciones, decisiones institucionales y activación de proyectos BR-01. Los contratos relacionados están en `evaluations-contract.md` y `projects-contract.md`.
 - Pendiente: gestión de documentos de revisión y una interfaz administrativa para asociar propuestas con instituciones.
-- No implementado: activación de proyectos, proyectos, membresías, tareas y evidencias confidenciales.
 
 ## Convenciones generales
 
@@ -50,7 +49,7 @@ Este documento define el contrato del módulo de propuestas y revisiones impleme
 - **Respuesta `200`:** datos autorizados de la propuesta y documentos visibles.
 - **Errores:** `401`, `403`, `404`.
 - **Restricciones:** aplicar propiedad, asignación, membresía, ámbito institucional y clasificación documental.
-- En la etapa actual, el acceso implementado se limita al investigador propietario, evaluador asignado a la revisión vigente y coordinador con ámbito institucional activo. No hay acceso académico para `admin` o `student`, ya que todavía no existe el módulo de membresías/proyectos.
+- El acceso a propuestas se limita al investigador propietario, evaluador asignado a la revisión vigente y coordinador con ámbito institucional activo. `student` y `admin` no obtienen acceso a propuestas por sus roles; la membresía estudiantil da acceso únicamente a proyectos y recursos autorizados.
 
 ## 3. Crear propuesta
 
@@ -182,13 +181,13 @@ Las revisiones representan instancias enviadas e evaluables. Una revisión envia
   - El propietario solo ve evaluaciones enviadas de la revisión vigente después de que exista una decisión del coordinador.
   - No se incluye identidad del evaluador, incluso cuando el investigador tenga también rol `coordinator`.
 
-## Dependencias futuras
+## Integración con proyectos
 
-Una etapa posterior deberá incorporar documentos con clasificación, proyectos, membresías y evidencias confidenciales. Las evaluaciones, asignaciones y decisiones institucionales ya están implementadas y se describen en `evaluations-contract.md`.
+Una decisión favorable no crea por sí sola el proyecto. El coordinador debe activar la propuesta vigente mediante `POST /api/proposals/{proposal}/activate`, que revalida BR-01 en una transacción y conserva la revisión e institución aprobadas. Los proyectos, membresías, hitos, tareas y evidencias se describen en `projects-contract.md`, `memberships-contract.md`, `planning-contract.md` y `evidences-contract.md`.
 
 ## Limitaciones pendientes
 
 - La asociación de propuestas con instituciones dispone de un endpoint exclusivo para admin, pero la interfaz aún no incluye descubrimiento ni asignación de propuestas.
-- No existe endpoint de activación ni módulo de proyectos; una revisión lista según BR-01 no constituye un proyecto activo.
+- No existe una interfaz administrativa para descubrir propuestas sin institución y asignarles institución; el endpoint exclusivo de admin sí existe.
 - No existe distinción institucional entre observaciones privadas y públicas. La respuesta al investigador excluye identidad de evaluadores y solo libera evaluaciones después de una decisión.
 - Una asignación de evaluador solo concede acceso a esa revisión. Las revisiones anteriores no conceden automáticamente acceso a la revisión vigente corregida.

@@ -13,6 +13,7 @@ import {
   type EvaluationSubmitPayload,
   type PublishedFeedback,
 } from '../types/evaluations';
+import type { ProjectActivationReadiness, ResearchProject } from '../types/projects';
 
 // Fixture demostrativa de asignaciones para desarrollo explícito
 const demoAssignmentsFixture: EvaluationAssignment[] = [
@@ -138,6 +139,20 @@ const demoDecisionsFixture: Record<string, CoordinatorDecision[]> = {
 };
 
 export const evaluationService = {
+  async getActivationReadiness(proposalId: string): Promise<ProjectActivationReadiness> {
+    const response = await api.get<ProjectActivationReadiness>(
+      `/api/proposals/${proposalId}/activation-readiness`,
+    );
+    return response.data;
+  },
+
+  async activateProject(proposalId: string): Promise<ResearchProject> {
+    const response = await api.post<{ data: ResearchProject }>(
+      `/api/proposals/${proposalId}/activate`,
+    );
+    return response.data.data;
+  },
+
   /**
    * GET /api/evaluation-rubrics/active
    * Obtiene la rúbrica activa vigente v1.0.

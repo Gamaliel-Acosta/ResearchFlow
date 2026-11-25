@@ -1,39 +1,34 @@
 # ResearchFlow
 
-ResearchFlow is an academic research proposal management system. The current integration includes session-based authentication, proposals and revisions, institutional evaluations, coordinator decisions, and administration of users and institutions.
+ResearchFlow gestiona propuestas de investigación, revisiones, evaluaciones institucionales, decisiones de coordinación y proyectos con integrantes, planificación y evidencias protegidas.
 
-## Architecture
+## Arquitectura
 
-- **Backend:** PHP 8.4, Laravel 13, Eloquent, PostgreSQL 18, Sanctum.
-- **Frontend:** React 19, TypeScript, Vite, Axios, React Router.
-- **Authentication:** Sanctum stateful sessions and cookies with CSRF protection. No JWT or personal access-token flow is used by the SPA.
-- **Repository directories:** `backend/` and `Projecto/`.
+- **Backend:** PHP 8.4, Laravel 13, Eloquent y PostgreSQL 18.
+- **Frontend:** React 19, TypeScript, Vite, Axios y React Router.
+- **Autenticación SPA:** Laravel Sanctum con sesiones, cookies y protección CSRF. No se usa JWT ni token personal para iniciar sesión.
+- `backend/`: API, migraciones, pruebas y contratos.
+- `Projecto/`: interfaz React.
 
-## Implemented
+## Funcionalidades integradas
 
-- Login, logout, current-session endpoint, active-account and session-version checks.
-- User and role administration (`researcher`, `student`, `evaluator`, `coordinator`, `admin`).
-- Researcher-owned proposals, draft editing, immutable submitted revisions, and corrections as new revisions.
-- Institutional rubric v1.0, evaluator assignments, draft/submitted evaluations, coordinator decisions and history, and researcher feedback.
-- Admin-managed institutions and coordinator designations; coordinator proposal access is restricted to active institutional scope.
-- BR-01 readiness validation in `ProposalActivationReadinessService`.
+- Inicio/cierre de sesión, recuperación de sesión y revocación por cambio de cuenta/roles.
+- Administración de usuarios, roles, estado de cuentas, instituciones y ámbito de coordinadores.
+- Propuestas propias, borradores, revisiones inmutables, correcciones como nuevas revisiones y feedback publicado sin identidad del evaluador.
+- Rúbrica institucional 1.0, asignaciones, evaluaciones inmutables, decisiones append-only y aislamiento institucional.
+- Activación transaccional BR-01; una propuesta activada origina un solo proyecto asociado a la revisión aprobada e institución.
+- Proyectos, membresías auditables, hitos, tareas, estados, historial de tareas, evidencias versionadas y descargas privadas con BR-02.
+- Las pantallas de proyectos consumen exclusivamente endpoints reales; no reemplazan la API por fixtures de demostración.
 
-The backend is authoritative for authorization, evaluation persistence, final score/verdict, and BR-01 readiness. The coordinator UI may display an informational readiness summary only.
-
-## Not implemented / limitations
-
-- There is no project activation endpoint or project module. A proposal that meets BR-01 remains pending implementation of projects; it is not shown as an active project.
-- Projects, memberships, tasks, and confidential evidence do not exist in the backend. The real-mode deliverables page reports this limitation and makes no API requests. BR-02 is **not implemented**. Its demo data is isolated behind explicit browser demo-mode opt-in and is not authorization or persisted data.
-- Admin institution and coordinator management is available in the UI. The backend has an endpoint to associate a proposal with an institution, but the admin UI does not yet provide proposal discovery/association.
-- Documents, confidential evidence, and project collaboration flows are pending.
-
-## Configuration and running locally
+## Instalación local
 
 ### Backend
 
-1. Install PHP 8.4, Composer, PostgreSQL 18, and the PHP `pdo_pgsql` extension.
-2. From `backend/`, copy `.env.example` to `.env`; set a unique database name, user and password for your local PostgreSQL instance. Do not commit `.env`.
-3. Generate an application key and prepare the database:
+Requisitos: PHP 8.4 con `pdo_pgsql`, Composer y PostgreSQL 18.
+
+1. Desde `backend/`, instala dependencias con `composer install`.
+2. Copia `.env.example` a `.env`; cambia el nombre de la base por una base local vacía creada para ResearchFlow. No uses una base con datos que deban conservarse.
+3. Genera la clave y aplica migraciones:
 
    ```powershell
    Copy-Item .env.example .env
@@ -41,69 +36,69 @@ The backend is authoritative for authorization, evaluation persistence, final sc
    php artisan migrate --seed
    ```
 
-4. Start Laravel:
+4. Inicia el servidor:
 
    ```powershell
    php artisan serve --host 127.0.0.1 --port 8000
    ```
 
-The example configures PostgreSQL at `127.0.0.1:5432` and the local SPA origin `http://localhost:5173`. Sanctum stateful domains, CORS origin, cookie domain and HTTPS cookie settings must match the deployment origins. `migrate:fresh` drops tables; use it only against a disposable test database, never an institutional database.
-
-The application does not seed a default administrator account. Provision the initial administrator through the institution's approved process.
+La aplicación no crea una cuenta administradora por defecto; provisiónala mediante el procedimiento institucional aprobado. El disco `local` guarda evidencias bajo `storage/app/private`; no ejecutes `storage:link` para ese disco.
 
 ### Frontend
 
-1. From `Projecto/`, copy `.env.example` to `.env.local` if the backend is not at its local default.
-2. Install dependencies and start Vite:
+En `Projecto/`, instala e inicia:
 
-   ```powershell
-   npm ci
-   npm run dev -- --host 127.0.0.1 --port 5173
-   ```
+```powershell
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173
+```
 
-`VITE_API_BASE_URL` sets the backend origin and defaults to `http://localhost:8000`. Axios sends cookies and the CSRF token. Configure the Laravel CORS and Sanctum stateful-origin settings for the same SPA host.
+`VITE_API_BASE_URL` permite cambiar el origen de API (por defecto `http://localhost:8000`). El origen del SPA, `SANCTUM_STATEFUL_DOMAINS`, CORS y dominio/seguridad de cookies deben coincidir. En producción, sirve HTTPS y configura las cookies `Secure`.
 
-## Authentication and authorization
+### Pruebas y aislamiento de PostgreSQL
 
-- The SPA first requests `/sanctum/csrf-cookie`, then uses `/api/login`; authenticated requests include cookies and XSRF headers.
-- Protected API routes require an active user and a current session version.
-- Laravel policies and middleware enforce role plus resource scope. UI route guards are supplemental, not the security boundary.
-- `admin` manages users, roles, institutions and coordinator designations; this does not grant academic roles or proposal/evaluation access.
-- Researchers see their own proposals and published feedback. Evaluators see only assigned current revisions and their own evaluations. Coordinators operate only within active institutional assignments.
-- Feedback is unavailable until a coordinator decision exists for the current submitted revision; researcher responses do not include evaluator identity.
+- Backend: desde `backend/`, `php artisan test`. PHPUnit utiliza SQLite `:memory:` mediante `phpunit.xml`.
+- Frontend: desde `Projecto/`, `npm run lint` y `npm run build`.
+- Para probar PostgreSQL, crea primero una base desechable y aislada con un rol de pruebas autorizado; no apuntes `DB_DATABASE` a la base de uso habitual. La suite usa `RefreshDatabase` y recrea el esquema de su conexión de pruebas.
+- No ejecutes `migrate:fresh` contra una base institucional ni habitual. Consulta `backend/README.md` para los comandos de pruebas y la configuración aislada.
 
-## Rubric v1.0 and evaluations
+## Seguridad y ámbitos
 
-The six weighted criteria are: problem framing (20%), objectives and scope (15%), theory and background (15%), methodology (25%), feasibility and planning (15%), and impact, ethics and responsibility (10%). Each uses scores 0–4: No presentado, Deficiente, Parcial, Satisfactorio, Excelente.
+- Las rutas protegidas requieren una cuenta activa y `session_version` vigente. El backend decide acceso; los guards React solo mejoran la navegación.
+- Investigadores ven sus propuestas y proyectos; estudiantes requieren membresía activa y solo ven tareas asignadas; coordinadores requieren ámbito institucional activo; evaluadores ven revisiones asignadas.
+- `admin` no concede acceso académico por sí mismo.
+- BR-01 exige dos evaluaciones enviadas favorables de evaluadores distintos sobre la revisión vigente y la decisión más reciente del coordinador favorable. La activación se repite de forma segura: duplicados reciben `409`.
+- BR-02 exige autorización en cada petición y descarga; los archivos confidenciales no tienen URL pública. La revocación de membresía corta el acceso inmediatamente.
+- La política de clasificación de evidencias, confirmada para esta integración, está especificada en `backend/docs/api/evidences-contract.md`.
 
-For criterion score `S_i` and weight `W_i`, `P_i = (S_i / 4) × W_i`; total `C` is the sum, with no intermediate rounding and a final two-decimal score. Suggested verdicts are favorable at 85–100, requires_changes at 70–84.99, and unfavorable below 70. Scores of 0–2 require observations. A verdict override requires justification. Submitted evaluations are immutable; the backend calculates and persists the official score and suggested verdict.
+## Rutas principales
 
-## Endpoints implemented
+Todas las rutas indicadas requieren sesión Sanctum vigente, salvo `POST /api/login`.
 
-All `/api` endpoints except login require Sanctum authentication and a current session version.
-
-| Area | Methods and paths |
+| Módulo | Endpoints |
 |---|---|
-| Auth | `POST /api/login`, `POST /api/logout`, `GET /api/me` |
-| Users | `GET/POST /api/admin/users`, `PATCH /api/admin/users/{user}/roles`, `PATCH /api/admin/users/{user}/status` |
-| Institutions | `GET/POST /api/admin/institutions`, `PATCH /api/admin/institutions/{institution}`, `POST /api/admin/institutions/{institution}/coordinators`, `GET /api/admin/coordinators/{coordinator}/institutions`, `DELETE /api/admin/institutions/{institution}/coordinators/{coordinator}`, `PATCH /api/admin/proposals/{proposal}/institution` |
-| Proposals | `GET/POST /api/proposals`, `GET/PATCH /api/proposals/{proposal}`, `GET /api/proposals/{proposal}/status`, `GET/POST /api/proposals/{proposal}/revisions`, `GET /api/proposals/{proposal}/revisions/{revision}`, `POST .../{revision}/submit`, `POST .../{revision}/correction`, `POST /api/proposals/{proposal}/submit` |
-| Evaluation | `GET /api/evaluation-rubrics/active`; evaluator assignment, evaluation read/draft/submit routes; coordinator revision assignment/list, evaluation, decision/history, and assignment cancellation routes; `GET /api/proposals/{proposal}/feedback` |
+| Sesión | `POST /api/login`, `POST /api/logout`, `GET /api/me` |
+| Propuestas | `GET/POST /api/proposals`, `GET/PATCH /api/proposals/{proposal}`, estado, revisiones, envío/corrección y feedback |
+| Evaluaciones | rúbrica activa, asignaciones de evaluadores, borradores/envío, comparativa, decisiones e historial |
+| BR-01 | `GET /api/proposals/{proposal}/activation-readiness`, `POST /api/proposals/{proposal}/activate` |
+| Proyectos | `GET /api/projects`, `GET/PATCH /api/projects/{project}` |
+| Integrantes | `GET/POST /api/projects/{project}/members`, desactivación/reactivación e historial |
+| Planificación | hitos, tareas, estado estudiantil e historial de tareas |
+| Evidencias | `GET /api/projects/{project}/evidences`, `POST /api/projects/{project}/tasks/{task}/evidences`, `GET /api/evidences/{evidence}/download` |
+| Administración | usuarios, roles, estado, instituciones, coordinadores y asociación propuesta-institución |
 
-The complete evaluation payloads and permission/error behavior are documented in [backend/docs/api/evaluations-contract.md](./backend/docs/api/evaluations-contract.md). No project, task, evidence, or activation endpoint is implemented.
+Los métodos HTTP, cuerpos, respuestas y permisos completos se encuentran en los contratos dentro de `backend/docs/api/`.
 
-## BR-01 and BR-02
+## Documentación
 
-BR-01 requires at least two submitted favorable evaluations from distinct evaluators, all attached to the same current submitted revision, plus the latest coordinator decision for that revision being favorable. Backend tests cover duplicate evaluators, prior revisions, non-favorable and draft evaluations, and decision outcomes. This check is readiness only; activation awaits the real project module.
+- [Propuestas](backend/docs/api/proposals-contract.md)
+- [Evaluaciones y BR-01](backend/docs/api/evaluations-contract.md)
+- [Proyectos y activación](backend/docs/api/projects-contract.md)
+- [Membresías](backend/docs/api/memberships-contract.md)
+- [Hitos y tareas](backend/docs/api/planning-contract.md)
+- [Evidencias y BR-02](backend/docs/api/evidences-contract.md)
+- [Roles y permisos](backend/docs/roles-permissions.md)
 
-BR-02 depends on backend resources and policies for projects, active memberships, task assignment, evidence metadata/classification, and secure file storage. Access must be authorized server-side on every read/write and revoked immediately on membership or account changes. These resources and policies are not present and are not simulated in real mode.
+## Validación de esta integración
 
-## Validation
-
-The integration was validated with:
-
-- Backend: `php artisan test`, `php artisan route:list --path=api`, `php artisan migrate:status`.
-- PostgreSQL: isolated PostgreSQL 18.2 cluster, clean `migrate:fresh --seed`, migration status, and full backend test suite.
-- Frontend: `npm run lint` and `npm run build`.
-
-Final results: 93 backend tests and 300 assertions passed on both SQLite test configuration and isolated PostgreSQL 18.2; all 15 migrations ran on the isolated PostgreSQL database; the API route list reported 38 routes; frontend lint and production build passed. The PostgreSQL run exposed and fixed two migration/runtime incompatibilities: ordering of the self-referencing revision foreign key, and `FOR UPDATE` on aggregate `MAX()` queries. No manual browser/API end-to-end testing is claimed.
+La suite automatizada de backend y las tareas de lint/build de frontend se ejecutan según los comandos anteriores. La validación efectiva de PostgreSQL depende de una base de pruebas aislada; no se debe deducir que la base local habitual es desechable.

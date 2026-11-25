@@ -238,18 +238,10 @@ Las migraciones agregan instituciones, alcance de coordinadores, extensión del 
 
 ## BR-01
 
-`ProposalActivationReadinessService` valida que la revisión vigente y enviada tenga al menos dos evaluaciones enviadas con veredicto `favorable` de distintos evaluadores y que la decisión más reciente del coordinador para esa revisión sea `favorable`. No existe recurso ni flujo de activación de proyectos; el servicio queda preparado para que una futura activación lo invoque. La puntuación numérica no participa en esa decisión.
+`ProposalActivationReadinessService` valida que la revisión vigente y enviada tenga al menos dos evaluaciones enviadas con veredicto `favorable` de distintos evaluadores y que la decisión más reciente del coordinador para esa revisión sea `favorable`. `GET /api/proposals/{proposal}/activation-readiness` ofrece un resumen dentro del ámbito del coordinador y `POST /api/proposals/{proposal}/activate` ejecuta la misma validación dentro de una transacción, registra actor/fecha y crea un proyecto único ligado a la revisión e institución. Una activación duplicada responde `409`. La puntuación numérica no participa en la decisión. Véase `projects-contract.md`.
 
-## BR-02 y pendientes de integración
+## BR-02
 
-En el repositorio todavía no existen proyectos, membresías, tareas ni evidencias confidenciales. No se implementó acceso estudiantil a evidencias ni una regla de membresía; el frontend real no consulta rutas de proyecto inexistentes y no simula BR-02.
-
-Propuesta para una futura integración (pendiente; no representa recursos implementados):
-
-1. Añadir entidades y migraciones para proyectos, membresías con `revoked_at`, tareas vinculadas al proyecto y evidencias con clasificación y metadatos de almacenamiento.
-2. Autorizar cada lectura/escritura en Laravel mediante policies: cuenta activa, membresía activa, asignación de tarea y clasificación permitida. No aceptar propietario, estado de membresía o clasificación como prueba de autorización enviada por el cliente.
-3. Al revocar membresía, negar inmediatamente nuevas solicitudes y descargas; evitar enlaces de almacenamiento de larga duración. Registrar actor y fecha de cada revocación/cambio de clasificación.
-4. Probar acceso permitido/denegado por rol, pertenencia, asignación y clasificación, incluida revocación, antes de conectar la UI.
-5. Implementar los endpoints y contrato API antes de habilitar pantallas reales de proyectos, tareas o evidencias.
+El acceso a evidencias se autoriza en Laravel en cada lectura y descarga según proyecto, rol, membresía activa, asignación de tarea y clasificación. Los estudiantes solo ven tareas asignadas; la revocación de membresía invalida inmediatamente sus solicitudes. Los archivos confidenciales se descargan por endpoint autenticado y no tienen URL pública. La matriz vigente y sus pruebas están en `evidences-contract.md` y `tests/Feature/ProjectModuleTest.php`.
 
 Tampoco existe una política institucional para anonimizar evaluadores o clasificar observaciones como privadas. El contrato actual no expone identidad al investigador y libera feedback solo después de una decisión.

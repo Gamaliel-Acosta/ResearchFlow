@@ -1,68 +1,117 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useAuth } from '../context/useAuth';
 import { projectService } from '../services/projectService';
-import { isDemoModeEnabled } from '../config/demoMode';
-import {
-  checkStudentConfidentialAccess,
-  type ProjectMilestone,
-  type ProjectTask,
-  type ResearchProject,
-  type TaskStatus,
-} from '../types/proposals';
+import type {
+  EvidenceClassification,
+  ProjectEvidence,
+  ProjectMembership,
+  ProjectMilestone,
+  ProjectTask,
+  ProjectTaskEvent,
+  ProjectTaskPriority,
+  ProjectTaskStatus,
+  ProjectStatus,
+  ResearchProject,
+} from '../types/projects';
 import { getApiErrorMessage } from '../utils/apiErrors';
 import './MilestoneDeliverables.css';
 
-const taskStatusLabels: Record<TaskStatus, { label: string; class: string }> = {
-  todo: { label: 'Por iniciar', class: 'draft' },
-  in_progress: { label: 'En curso', class: 'in_review' },
-  in_review: { label: 'En revisión', class: 'submitted' },
-  completed: { label: 'Concluida', class: 'approved' },
+const taskStatusLabels: Record<ProjectTaskStatus, string> = {
+  todo: 'Por iniciar',
+  in_progress: 'En curso',
+  in_review: 'En revisión',
+  completed: 'Concluida',
 };
+
+const classificationLabels: Record<EvidenceClassification, string> = {
+  public: 'Pública',
+  internal: 'Interna',
+  confidential: 'Confidencial',
+};
+
+interface TaskEditDraft {
+  title: string;
+  description: string;
+  assigned_to: string;
+  milestone_id: string;
+  priority: ProjectTaskPriority;
+  due_date: string;
+}
 
 export default function MilestoneDeliverables() {
   const { user, hasRole } = useAuth();
   const isStudent = hasRole('student');
-  const isResearcher = hasRole('researcher');
-  const isCoordinator = hasRole('coordinator');
-  const isDemoMode = isDemoModeEnabled();
-
   const [projects, setProjects] = useState<ResearchProject[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [members, setMembers] = useState<ProjectMembership[]>([]);
+  const [membershipHistory, setMembershipHistory] = useState<ProjectMembership[]>([]);
   const [milestones, setMilestones] = useState<ProjectMilestone[]>([]);
   const [tasks, setTasks] = useState<ProjectTask[]>([]);
+  const [evidences, setEvidences] = useState<ProjectEvidence[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-
-  // Student: Upload Evidence Modal
+  const [studentId, setStudentId] = useState('');
+  const [projectDraft, setProjectDraft] = useState<{ title: string; description: string } | null>(null);
+  const [milestoneDraft, setMilestoneDraft] = useState({ title: '', description: '', target_date: '' });
+  const [taskDraft, setTaskDraft] = useState({
+    title: '',
+    description: '',
+    assigned_to: '',
+    milestone_id: '',
+    priority: 'medium' as ProjectTaskPriority,
+    due_date: '',
+  });
+  const [editingMilestone, setEditingMilestone] = useState<ProjectMilestone | null>(null);
+  const [editingTask, setEditingTask] = useState<{ id: string; draft: TaskEditDraft } | null>(null);
   const [uploadTask, setUploadTask] = useState<ProjectTask | null>(null);
-  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
-  const [evidenceDescription, setEvidenceDescription] = useState('');
-  const [isConfidentialUpload, setIsConfidentialUpload] = useState(true);
-  const [uploading, setUploading] = useState(false);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadDescription, setUploadDescription] = useState('');
+  const [uploadClassification, setUploadClassification] =
+    useState<EvidenceClassification>('confidential');
+  const [taskHistory, setTaskHistory] = useState<ProjectTaskEvent[] | null>(null);
 
-  // Researcher / Coordinator: Validate Evidence Modal
-  const [validatingTask, setValidatingTask] = useState<ProjectTask | null>(null);
-  const [validationFeedback, setValidationFeedback] = useState('');
-  const [validating, setValidating] = useState(false);
+  const activeProject = projects.find((project) => project.id === selectedProjectId) ?? null;
+  const canManage = activeProject?.permissions.manage ?? false;
+  const evidenceByTask = useMemo(() => {
+    const grouped = new Map<string, ProjectEvidence[]>();
+    evidences.forEach((evidence) => {
+      grouped.set(evidence.task_id, [...(grouped.get(evidence.task_id) ?? []), evidence]);
+    });
+    return grouped;
+  }, [evidences]);
 
-  const loadProjectData = useCallback(async (projectId: string) => {
+  const loadProjectData = useCallback(async (
+    projectId: string,
+    availableProjects: ResearchProject[],
+  ) => {
+    setLoading(true);
+    setError('');
     try {
-      setLoading(true);
-      setError('');
-      const [msData, taskData] = await Promise.all([
+      const [projectDetail, memberRows, milestoneRows, taskRows, evidenceRows] = await Promise.all([
+        projectService.getProject(projectId),
+        projectService.getMembers(projectId),
         projectService.getMilestones(projectId),
         projectService.getTasks(projectId),
+        projectService.getEvidences(projectId),
       ]);
-      setMilestones(msData);
-      setTasks(taskData);
-    } catch (err) {
-      setError(
-        getApiErrorMessage(
-          err,
-          'No fue posible cargar los hitos y tareas del proyecto desde el servidor.',
-        ),
-      );
+      setProjects((current) => current.map((project) =>
+        project.id === projectId ? projectDetail : project,
+      ));
+      setMembers(memberRows);
+      setMilestones(milestoneRows);
+      setTasks(taskRows);
+      setEvidences(evidenceRows);
+
+      const currentProject = availableProjects.find((project) => project.id === projectId);
+      if (currentProject?.permissions.manage) {
+        setMembershipHistory(await projectService.getMembershipHistory(projectId));
+      } else {
+        setMembershipHistory([]);
+      }
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, 'No fue posible cargar el proyecto desde el servidor.'));
     } finally {
       setLoading(false);
     }
@@ -70,617 +119,536 @@ export default function MilestoneDeliverables() {
 
   useEffect(() => {
     let active = true;
-
     const initialize = async () => {
-      if (!isDemoMode) {
-        setLoading(false);
-        return;
-      }
-
       try {
-        setLoading(true);
-        setError('');
-        const prjs = await projectService.getProjects();
+        const projectRows = await projectService.getProjects();
         if (!active) return;
-        setProjects(prjs);
-        if (prjs.length > 0) {
-          const initialId = prjs[0].id;
-          setSelectedProjectId(initialId);
-          const [msData, taskData] = await Promise.all([
-            projectService.getMilestones(initialId),
-            projectService.getTasks(initialId),
-          ]);
-          if (active) {
-            setMilestones(msData);
-            setTasks(taskData);
-          }
+        setProjects(projectRows);
+        const initialProjectId = projectRows[0]?.id ?? '';
+        setSelectedProjectId(initialProjectId);
+        if (initialProjectId) {
+          await loadProjectData(initialProjectId, projectRows);
+        } else {
+          setLoading(false);
         }
-      } catch (err) {
+      } catch (requestError) {
         if (active) {
-          setError(
-            getApiErrorMessage(
-              err,
-              'No fue posible obtener los proyectos autorizados desde el backend.',
-            ),
-          );
-        }
-      } finally {
-        if (active) {
+          setError(getApiErrorMessage(requestError, 'No fue posible consultar tus proyectos autorizados.'));
           setLoading(false);
         }
       }
     };
-
     void initialize();
 
     return () => {
       active = false;
     };
-  }, [isDemoMode]);
+  }, [loadProjectData]);
+
+  const runOperation = async (operation: () => Promise<unknown>, message: string): Promise<boolean> => {
+    if (!selectedProjectId) return false;
+    setSaving(true);
+    setError('');
+    setSuccess('');
+    try {
+      await operation();
+      setSuccess(message);
+      await loadProjectData(selectedProjectId, projects);
+      return true;
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, 'La operación fue rechazada por el servidor.'));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleProjectChange = (projectId: string) => {
     setSelectedProjectId(projectId);
-    void loadProjectData(projectId);
+    void loadProjectData(projectId, projects);
   };
 
-  const handleStatusChange = async (taskId: string, newStatus: TaskStatus) => {
-    try {
-      setError('');
-      await projectService.updateTaskStatus(taskId, newStatus);
-      setSuccess('Estado de la tarea actualizado y confirmado en el servidor.');
-      void loadProjectData(selectedProjectId);
-    } catch (err) {
-      setError(
-        getApiErrorMessage(
-          err,
-          'No fue posible actualizar el estado de la tarea en el backend.',
-        ),
-      );
+  const submitMember = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!studentId.trim()) {
+      setError('Ingresa el UUID del estudiante que deseas incorporar.');
+      return;
     }
+    void runOperation(
+      () => projectService.addMember(selectedProjectId, studentId.trim()),
+      'La membresía se registró en el servidor.',
+    ).then((completed) => { if (completed) setStudentId(''); });
   };
 
-  const handleUploadEvidence = async () => {
-    if (!uploadTask || !evidenceFile) {
-      alert('Por favor selecciona un archivo de evidencia.');
+  const submitMilestone = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!milestoneDraft.title.trim()) {
+      setError('El título del hito es obligatorio.');
       return;
     }
-    if (!evidenceDescription.trim()) {
-      alert('Ingresa una breve descripción técnica del entregable.');
+    void runOperation(
+      () =>
+        projectService.createMilestone(selectedProjectId, {
+          title: milestoneDraft.title.trim(),
+          description: milestoneDraft.description.trim() || undefined,
+          target_date: milestoneDraft.target_date || undefined,
+        }),
+      'El hito se creó correctamente.',
+    ).then((completed) => { if (completed) setMilestoneDraft({ title: '', description: '', target_date: '' }); });
+  };
+
+  const submitTask = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!taskDraft.title.trim() || !taskDraft.assigned_to.trim()) {
+      setError('El título y el UUID del responsable son obligatorios.');
       return;
     }
+    void runOperation(
+      () =>
+        projectService.createTask(selectedProjectId, {
+          title: taskDraft.title.trim(),
+          description: taskDraft.description.trim() || undefined,
+          assigned_to: taskDraft.assigned_to.trim(),
+          milestone_id: taskDraft.milestone_id || null,
+          priority: taskDraft.priority,
+          due_date: taskDraft.due_date || undefined,
+        }),
+      'La tarea se creó y asignó correctamente.',
+    ).then((completed) => {
+      if (completed) {
+        setTaskDraft({
+          title: '',
+          description: '',
+          assigned_to: '',
+          milestone_id: '',
+          priority: 'medium',
+          due_date: '',
+        });
+      }
+    });
+  };
 
-    setUploading(true);
-    setError('');
-
-    try {
-      await projectService.uploadDeliverableEvidence(uploadTask.id, {
-        file: evidenceFile,
-        description: evidenceDescription.trim(),
-        submittedByName: user?.name || 'Estudiante Asignado',
-        isConfidential: isConfidentialUpload,
-      });
-      setSuccess('Evidencia cargada con éxito y confirmada por el servidor.');
+  const submitEvidence = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!uploadTask || !uploadFile) {
+      setError('Selecciona el archivo de evidencia que deseas cargar.');
+      return;
+    }
+    if (uploadFile.size > 20 * 1024 * 1024) {
+      setError('El archivo no puede superar 20 MB.');
+      return;
+    }
+    void runOperation(
+      () =>
+        projectService.uploadEvidence(selectedProjectId, uploadTask.id, {
+          file: uploadFile,
+          description: uploadDescription.trim(),
+          classification: isStudent ? 'confidential' : uploadClassification,
+        }),
+      'La evidencia quedó almacenada de forma privada y registrada en el servidor.',
+    ).then((completed) => {
+      if (!completed) return;
       setUploadTask(null);
-      setEvidenceFile(null);
-      setEvidenceDescription('');
-      void loadProjectData(selectedProjectId);
-    } catch (err) {
-      setError(
-        getApiErrorMessage(
-          err,
-          'No fue posible registrar la evidencia. El backend no confirmó la carga.',
-        ),
-      );
-    } finally {
-      setUploading(false);
-    }
+      setUploadFile(null);
+      setUploadDescription('');
+    });
   };
 
-  const handleValidateEvidence = async (approved: boolean) => {
-    if (!validatingTask) return;
-    if (!approved && !validationFeedback.trim()) {
-      alert('Debes justificar los motivos por los cuales se solicitan ajustes en la evidencia.');
+  const saveMilestone = () => {
+    if (!editingMilestone) return;
+    void runOperation(
+      () =>
+        projectService.updateMilestone(selectedProjectId, editingMilestone.id, {
+          title: editingMilestone.title,
+          description: editingMilestone.description,
+          target_date: editingMilestone.target_date,
+        }),
+      'Los cambios del hito se guardaron.',
+    ).then((completed) => { if (completed) setEditingMilestone(null); });
+  };
+
+  const saveProject = () => {
+    if (!projectDraft || !activeProject) return;
+    if (!projectDraft.title.trim()) {
+      setError('El título del proyecto es obligatorio.');
       return;
     }
+    void runOperation(
+      () =>
+        projectService.updateProject(activeProject.id, {
+          title: projectDraft.title.trim(),
+          description: projectDraft.description.trim() || null,
+        }),
+      'La información permitida del proyecto se actualizó.',
+    ).then((completed) => {
+      if (!completed) return;
+      setProjectDraft(null);
+      setProjects((current) => current.map((project) =>
+        project.id === activeProject.id
+          ? { ...project, title: projectDraft.title.trim(), description: projectDraft.description.trim() || null }
+          : project,
+      ));
+    });
+  };
 
-    setValidating(true);
+  const saveTask = () => {
+    if (!editingTask) return;
+    void runOperation(
+      () =>
+        projectService.updateTask(selectedProjectId, editingTask.id, {
+          title: editingTask.draft.title,
+          description: editingTask.draft.description,
+          assigned_to: editingTask.draft.assigned_to,
+          milestone_id: editingTask.draft.milestone_id || null,
+          priority: editingTask.draft.priority,
+          due_date: editingTask.draft.due_date || null,
+        }),
+      'Los cambios de la tarea se guardaron.',
+    ).then((completed) => { if (completed) setEditingTask(null); });
+  };
+
+  const handleStatusChange = (task: ProjectTask, status: ProjectTaskStatus) => {
+    void runOperation(
+      () => projectService.updateTaskStatus(selectedProjectId, task.id, status),
+      'El estado de la tarea se actualizó.',
+    );
+  };
+
+  const showTaskHistory = async (task: ProjectTask) => {
     setError('');
-
     try {
-      await projectService.validateDeliverable(
-        validatingTask.id,
-        approved,
-        validationFeedback.trim() || 'Evidencia validada y conforme a los requisitos.',
-      );
-      setSuccess(
-        approved
-          ? 'Entregable validado y confirmado por el servidor institucional.'
-          : 'Observaciones registradas en el servidor.',
-      );
-      setValidatingTask(null);
-      setValidationFeedback('');
-      void loadProjectData(selectedProjectId);
-    } catch (err) {
-      setError(
-        getApiErrorMessage(
-          err,
-          'No fue posible validar la evidencia en el backend. La operación fue rechazada.',
-        ),
-      );
-    } finally {
-      setValidating(false);
+      setTaskHistory(await projectService.getTaskHistory(selectedProjectId, task.id));
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, 'No fue posible consultar el historial de la tarea.'));
     }
   };
 
-  const activeProject = projects.find((p) => p.id === selectedProjectId);
-
-  if (!isDemoMode) {
-    return (
-      <div className="deliverables-container">
-        <div className="deliverables-header">
-          <div>
-            <span className="eyebrow">MÓDULO PENDIENTE</span>
-            <h1>Proyectos, hitos y evidencias</h1>
-            <p className="proposals-subtitle">
-              El backend todavía no implementa proyectos, membresías, tareas ni evidencias.
-              BR-02 no está disponible ni puede validarse en esta versión.
-            </p>
-          </div>
-        </div>
-        <div role="status">
-          Esta pantalla no solicita ni muestra recursos simulados en modo real. El acceso
-          confidencial deberá implementarse y autorizarse en el servidor cuando existan esos
-          módulos.
-        </div>
-      </div>
-    );
-  }
-
-  // Verificación de la Regla BR-02
-  const studentAccess = isStudent && activeProject
-    ? checkStudentConfidentialAccess(activeProject, user?.email)
-    : { hasAccess: true };
+  const downloadEvidence = async (evidence: ProjectEvidence) => {
+    setError('');
+    try {
+      await projectService.downloadEvidence(evidence);
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, 'No fue posible descargar la evidencia autorizada.'));
+    }
+  };
 
   return (
     <div className="deliverables-container">
-      <div className="deliverables-header">
+      <header className="deliverables-header">
         <div>
-          <span className="eyebrow">SEGUIMIENTO DE ENTREGABLES Y CONTROL</span>
-          <h1>Hitos y Entregables del Proyecto</h1>
+          <span className="eyebrow">SEGUIMIENTO DE PROYECTOS</span>
+          <h1>Proyectos, hitos y evidencias</h1>
           <p className="proposals-subtitle">
-            {isStudent
-              ? 'Tus tareas asignadas, avance de hitos y repositorio de evidencias autorizadas.'
-              : 'Supervisión técnica, validación de evidencias y cronograma institucional.'}
+            Datos cargados desde ResearchFlow. El acceso a cada recurso se valida nuevamente en Laravel.
           </p>
         </div>
-      </div>
-
-      <div role="status">
-        Modo demostración: los proyectos, tareas y evidencias siguientes son datos ficticios y no
-        representan autorización ni persistencia del backend.
-      </div>
-
-      {success && (
-        <div style={{ background: '#ecfdf5', color: '#065f46', padding: '12px 16px', borderRadius: '8px', border: '1px solid #a7f3d0' }}>
-          {success}
-        </div>
-      )}
-
-      {error && (
-        <div style={{ background: '#fef2f2', color: '#991b1b', padding: '12px 16px', borderRadius: '8px', border: '1px solid #fecaca' }}>
-          {error}
-        </div>
-      )}
-
-      {/* Selector de Proyecto */}
-      {projects.length > 0 && activeProject && (
-        <div className="project-select-card">
-          <div className="project-select-info">
-            <span style={{ fontSize: '11px', fontWeight: 700, color: '#277e82' }}>
-              {activeProject.code} · PROYECTO AUTORIZADO
-            </span>
-            <h3>{activeProject.title}</h3>
-            <p>
-              Investigador responsable: {activeProject.principalInvestigatorName} · Vigencia:{' '}
-              {activeProject.startDate} al {activeProject.endDate}
-            </p>
-          </div>
-
-          <div>
-            <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', display: 'block', marginBottom: '4px' }}>
-              Cambiar proyecto activo:
-            </label>
+        {projects.length > 0 && (
+          <label>
+            Proyecto
             <select
               className="filter-select"
               value={selectedProjectId}
-              onChange={(e) => handleProjectChange(e.target.value)}
+              onChange={(event) => handleProjectChange(event.target.value)}
             >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} - {p.title.slice(0, 35)}...
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.code} · {project.title}
                 </option>
               ))}
             </select>
-          </div>
+          </label>
+        )}
+      </header>
+
+      {error && <div className="project-alert error" role="alert">{error}</div>}
+      {success && <div className="project-alert success" role="status">{success}</div>}
+
+      {loading && <div className="empty-state" role="status">Cargando datos autorizados…</div>}
+      {!loading && projects.length === 0 && (
+        <div className="empty-state">
+          <h3>No tienes proyectos disponibles</h3>
+          <p>Los proyectos aparecen cuando una propuesta es activada conforme a BR-01 o cuando tienes una membresía activa.</p>
         </div>
       )}
 
-      {/* Alerta de Regla BR-02 para Estudiantes con Membresía Inactiva */}
-      {isStudent && !studentAccess.hasAccess && (
-        <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', padding: '16px 20px', color: '#92400e' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '12px', marginBottom: '4px' }}>
-            <span>⚠️ REGLA INSTITUCIONAL BR-02 · RESTRICCIÓN DE CONFIDENCIALIDAD</span>
-          </div>
-          <p style={{ margin: '0 0 6px', fontSize: '13px' }}>
-            {studentAccess.reason}
-          </p>
-          <small style={{ fontSize: '11px', color: '#b45309' }}>
-            El acceso y la descarga de evidencias técnicas confidenciales ha sido desactivado
-            para tu cuenta en este proyecto hasta que tu membresía sea reactivada por el investigador responsable o coordinador.
-          </small>
-        </div>
-      )}
-
-      {/* Hitos del Proyecto */}
-      <div>
-        <h3 style={{ margin: '0 0 14px', fontSize: '16px', color: '#101b2d' }}>
-          Hitos Programados (Milestones)
-        </h3>
-        <div className="milestones-track">
-          {milestones.map((ms) => (
-            <div key={ms.id} className="milestone-card">
-              <div className="ms-top">
-                <span className={`status-badge ${ms.status === 'completed' ? 'approved' : 'in_review'}`}>
-                  {ms.status === 'completed' ? 'Completado' : 'En progreso'}
-                </span>
-                <span style={{ fontSize: '11px', color: '#64748b' }}>
-                  Meta: {ms.targetDate}
-                </span>
-              </div>
-              <h4>{ms.title}</h4>
-              <p className="ms-desc">{ms.description}</p>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', marginBottom: '4px', color: '#64748b' }}>
-                  <span>Avance</span>
-                  <strong>{ms.progressPercent}%</strong>
-                </div>
-                <div className="ms-progress-bar-wrap">
-                  <div
-                    className="ms-progress-fill"
-                    style={{ width: `${ms.progressPercent}%` }}
-                  />
-                </div>
-              </div>
-              <div className="ms-footer">
-                <span>Responsable:</span>
-                <strong>{ms.responsibleName}</strong>
-              </div>
+      {!loading && activeProject && (
+        <>
+          <section className="project-select-card">
+            <div className="project-select-info">
+              <span className="project-status-label">{activeProject.code} · {activeProject.status}</span>
+              <h3>{activeProject.title}</h3>
+              <p>
+                Responsable: {activeProject.principal_investigator.name} · Institución:{' '}
+                {activeProject.institution.name} · Revisión aprobada #{activeProject.source_revision.revision_number}
+              </p>
+              <small>Activado el {new Date(activeProject.activated_at).toLocaleString('es-MX')}</small>
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Tareas y Entregables */}
-      <div className="tasks-section">
-        <h3 style={{ margin: '8px 0 2px', fontSize: '16px', color: '#101b2d' }}>
-          Tareas y Carga de Evidencias Técnicas
-        </h3>
-
-        <div className="table-card">
-          {loading ? (
-            <div className="empty-state">
-              <p>Cargando tareas...</p>
-            </div>
-          ) : tasks.length === 0 ? (
-            <div className="empty-state">
-              <h3>No hay tareas registradas en este proyecto</h3>
-              <p>El servidor no devolvió tareas activas para este proyecto.</p>
-            </div>
-          ) : (
-            <table className="proposals-table">
-              <thead>
-                <tr>
-                  <th>Tarea y Descripción</th>
-                  <th>Asignado a</th>
-                  <th>Prioridad</th>
-                  <th>Fecha Límite</th>
-                  <th>Estado</th>
-                  <th>Evidencia Documental</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tasks.map((task) => {
-                  const isAssignedToCurrent =
-                    task.assignedToUser.email.toLowerCase() === user?.email?.toLowerCase();
-                  const canEditStatus = isAssignedToCurrent || isResearcher || isCoordinator;
-
-                  // Aplicación de BR-02 sobre la evidencia de esta tarea
-                  const isConfidentialItem = Boolean(task.isConfidential || task.deliverableEvidence?.isConfidential);
-                  const isBlockedByBR02 = isStudent && isConfidentialItem && !studentAccess.hasAccess;
-
-                  return (
-                    <tr key={task.id}>
-                      <td className="proposal-title-cell" style={{ maxWidth: '300px' }}>
-                        <strong>{task.title}</strong>
-                        {isConfidentialItem && (
-                          <span style={{ display: 'inline-block', fontSize: '10px', background: '#fee2e2', color: '#991b1b', padding: '1px 6px', borderRadius: '4px', marginTop: '2px', fontWeight: 650 }}>
-                            🔒 Confidencial
-                          </span>
-                        )}
-                        <small>{task.description}</small>
-                      </td>
-                      <td>
-                        <strong>{task.assignedToUser.name}</strong>
-                        <div style={{ fontSize: '11px', color: '#64748b' }}>
-                          ({task.assignedToUser.role})
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`task-priority-tag ${task.priority}`}>
-                          {task.priority === 'high' ? 'Alta' : task.priority === 'medium' ? 'Media' : 'Baja'}
-                        </span>
-                      </td>
-                      <td>{task.dueDate}</td>
-                      <td>
-                        {canEditStatus ? (
-                          <select
-                            className="task-status-select"
-                            value={task.status}
-                            onChange={(e) =>
-                              void handleStatusChange(task.id, e.target.value as TaskStatus)
-                            }
-                          >
-                            <option value="todo">Por iniciar</option>
-                            <option value="in_progress">En curso</option>
-                            <option value="in_review">En revisión</option>
-                            <option value="completed">Concluida</option>
-                          </select>
-                        ) : (
-                          <span className={`status-badge ${taskStatusLabels[task.status]?.class || 'draft'}`}>
-                            {taskStatusLabels[task.status]?.label || task.status}
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        {isBlockedByBR02 ? (
-                          <span style={{ color: '#b91c1c', fontSize: '11px', fontWeight: 600 }}>
-                            🔒 Bloqueado por regla BR-02 (Membresía inactiva)
-                          </span>
-                        ) : task.deliverableEvidence ? (
-                          <div>
-                            <span
-                              className={`evidence-tag ${task.deliverableEvidence.validationStatus}`}
-                            >
-                              {task.deliverableEvidence.validationStatus === 'approved'
-                                ? '✓ Validado'
-                                : task.deliverableEvidence.validationStatus === 'pending'
-                                ? '⏳ En revisión'
-                                : '⚠ Observado'}
-                            </span>
-                            <div style={{ fontSize: '11px', marginTop: '4px', color: '#475569' }}>
-                              📎 {task.deliverableEvidence.fileName} ({task.deliverableEvidence.fileSize})
-                            </div>
-                            {task.deliverableEvidence.feedback && (
-                              <div style={{ fontSize: '11px', color: '#047857', fontStyle: 'italic', marginTop: '2px' }}>
-                                Nota: {task.deliverableEvidence.feedback}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span style={{ color: '#94a3b8', fontSize: '12px' }}>
-                            Sin evidencia cargada
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="table-actions">
-                          {isAssignedToCurrent && (
-                            <button
-                              type="button"
-                              className="btn-action primary-submit"
-                              disabled={isBlockedByBR02}
-                              title={
-                                isBlockedByBR02
-                                  ? 'Carga de evidencia bloqueada por regla BR-02 (membresía inactiva).'
-                                  : undefined
-                              }
-                              onClick={() => {
-                                setUploadTask(task);
-                                setEvidenceDescription('');
-                                setEvidenceFile(null);
-                                setIsConfidentialUpload(Boolean(task.isConfidential));
-                              }}
-                            >
-                              {task.deliverableEvidence ? 'Reemplazar evidencia' : 'Subir evidencia'}
-                            </button>
-                          )}
-
-                          {(isResearcher || isCoordinator) && task.deliverableEvidence && (
-                            <button
-                              type="button"
-                              className="btn-action"
-                              onClick={() => {
-                                setValidatingTask(task);
-                                setValidationFeedback(task.deliverableEvidence?.feedback || '');
-                              }}
-                            >
-                              Validar
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-
-      {/* Modal Carga de Evidencia */}
-      {uploadTask && (
-        <div className="modal-overlay" onClick={() => setUploadTask(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Cargar Evidencia de Entregable</h2>
+            {canManage && projectDraft && (
+              <form className="project-form" onSubmit={(event) => { event.preventDefault(); saveProject(); }}>
+                <label>Título<input value={projectDraft.title} onChange={(event) => setProjectDraft({ ...projectDraft, title: event.target.value })} required maxLength={255} /></label>
+                <label>Descripción<textarea value={projectDraft.description} onChange={(event) => setProjectDraft({ ...projectDraft, description: event.target.value })} /></label>
+                <button className="btn-confirm" disabled={saving}>Guardar información</button>
+              </form>
+            )}
+            {canManage && !projectDraft && (
               <button
                 type="button"
-                className="modal-close-btn"
-                onClick={() => setUploadTask(null)}
+                className="btn-action"
+                onClick={() => setProjectDraft({
+                  title: activeProject.title,
+                  description: activeProject.description ?? '',
+                })}
               >
-                ✕
+                Editar información
               </button>
+            )}
+            {canManage && activeProject.status === 'active' && (
+              <label>
+                Estado del proyecto
+                <select
+                  className="filter-select"
+                  value={activeProject.status}
+                  disabled={saving}
+                  onChange={(event) => {
+                    const status = event.target.value as ProjectStatus;
+                    if (window.confirm(`¿Cambiar el estado del proyecto a «${status}»?`)) {
+                      void runOperation(
+                        () => projectService.updateProject(activeProject.id, { status }),
+                        'El estado del proyecto se actualizó.',
+                      ).then((completed) => {
+                        if (completed) {
+                          setProjects((current) => current.map((project) =>
+                            project.id === activeProject.id ? { ...project, status } : project,
+                          ));
+                        }
+                      });
+                    }
+                  }}
+                >
+                  <option value="active">Activo</option>
+                  <option value="suspended">Suspendido</option>
+                  <option value="completed">Concluido</option>
+                </select>
+              </label>
+            )}
+          </section>
+
+          <section className="project-panel">
+            <div className="project-section-heading">
+              <div><h2>Integrantes activos</h2><p>El acceso de estudiantes depende de membresías vigentes.</p></div>
             </div>
-            <div className="modal-body">
-              <div>
-                <strong style={{ fontSize: '13px', color: '#101b2d' }}>
-                  Tarea: {uploadTask.title}
-                </strong>
-                <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#64748b' }}>
-                  {uploadTask.description}
-                </p>
-              </div>
-
-              <div className="form-group">
-                <label>Descripción del Entregable *</label>
-                <textarea
-                  placeholder="Detalla los resultados presentados y la justificación técnica..."
-                  value={evidenceDescription}
-                  onChange={(e) => setEvidenceDescription(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label>Archivo Adjunto (máx. 25 MB) *</label>
-                <label className="file-upload-box">
-                  <svg className="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="17 8 12 3 7 8" />
-                    <line x1="12" y1="3" x2="12" y2="15" />
-                  </svg>
-                  <div>
-                    {evidenceFile ? (
-                      <strong>{evidenceFile.name} ({(evidenceFile.size / (1024 * 1024)).toFixed(2)} MB)</strong>
-                    ) : (
-                      <span>Haz clic para seleccionar el archivo</span>
+            {members.length === 0 ? <p className="empty-inline">No hay integrantes estudiantiles activos.</p> : (
+              <div className="project-member-list">
+                {members.map((member) => (
+                  <div className="project-member" key={member.id}>
+                    <div><strong>{member.name}</strong><small>{member.email} · Incorporado {new Date(member.joined_at).toLocaleDateString('es-MX')} por {member.added_by_name ?? member.added_by}</small></div>
+                    {canManage && activeProject.status === 'active' && (
+                      <button
+                        type="button"
+                        className="btn-action danger"
+                        disabled={saving}
+                        onClick={() => {
+                          if (window.confirm(`¿Desactivar la membresía de ${member.name}? Su acceso se revocará inmediatamente.`)) {
+                            void runOperation(
+                              () => projectService.deactivateMember(activeProject.id, member.id),
+                              'La membresía se desactivó; el acceso a recursos protegidos quedó revocado.',
+                            );
+                          }
+                        }}
+                      >
+                        Desactivar
+                      </button>
                     )}
                   </div>
-                  <input
-                    type="file"
-                    onChange={(e) => setEvidenceFile(e.target.files?.[0] || null)}
-                  />
-                </label>
+                ))}
               </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
-                <input
-                  type="checkbox"
-                  id="confidentialCheck"
-                  checked={isConfidentialUpload}
-                  onChange={(e) => setIsConfidentialUpload(e.target.checked)}
-                />
-                <label htmlFor="confidentialCheck">
-                  Clasificar evidencia como <strong>confidencial (sujeta a membresía activa BR-02)</strong>
+            )}
+            {canManage && (
+              <form className="project-form inline-form" onSubmit={submitMember}>
+                <label>UUID del estudiante activo
+                  <input value={studentId} onChange={(event) => setStudentId(event.target.value)} required />
                 </label>
+                <button className="btn-confirm" disabled={saving}>Incorporar estudiante</button>
+              </form>
+            )}
+            {canManage && membershipHistory.some((membership) => membership.status === 'revoked') && (
+              <div className="project-history-list">
+                <h3>Historial de membresías</h3>
+                {membershipHistory.filter((membership) => membership.status === 'revoked').map((membership) => (
+                  <div className="project-member" key={membership.id}>
+                    <div><strong>{membership.name}</strong><small>Agregada por {membership.added_by_name ?? membership.added_by} · Revocada {membership.revoked_at ? new Date(membership.revoked_at).toLocaleString('es-MX') : ''} por {membership.revoked_by_name ?? membership.revoked_by}</small></div>
+                    <button
+                      type="button"
+                      className="btn-action"
+                      disabled={saving || activeProject.status !== 'active'}
+                      onClick={() => void runOperation(
+                        () => projectService.reactivateMember(activeProject.id, membership.id),
+                        'Se creó un nuevo periodo de membresía activa.',
+                      )}
+                    >
+                      Reactivar
+                    </button>
+                  </div>
+                ))}
               </div>
-            </div>
+            )}
+          </section>
 
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn-action"
-                onClick={() => setUploadTask(null)}
-                disabled={uploading}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                className="btn-action primary-submit"
-                onClick={() => void handleUploadEvidence()}
-                disabled={uploading}
-              >
-                {uploading ? 'Enviando a servidor...' : 'Registrar Evidencia en Servidor'}
-              </button>
+          <section className="project-panel">
+            <div className="project-section-heading">
+              <div><h2>Hitos</h2><p>El cumplimiento y porcentaje se calculan a partir de las tareas relacionadas.</p></div>
             </div>
-          </div>
+            {milestones.length === 0 ? <p className="empty-inline">Todavía no hay hitos definidos.</p> : (
+              <div className="milestones-track">
+                {milestones.map((milestone) => (
+                  <article className="milestone-card" key={milestone.id}>
+                    {editingMilestone?.id === milestone.id ? (
+                      <div className="project-form">
+                        <label>Título<input value={editingMilestone.title} onChange={(event) => setEditingMilestone({ ...editingMilestone, title: event.target.value })} /></label>
+                        <label>Descripción<textarea value={editingMilestone.description ?? ''} onChange={(event) => setEditingMilestone({ ...editingMilestone, description: event.target.value })} /></label>
+                        <label>Fecha objetivo<input type="date" value={editingMilestone.target_date ?? ''} onChange={(event) => setEditingMilestone({ ...editingMilestone, target_date: event.target.value })} /></label>
+                        <button type="button" className="btn-confirm" disabled={saving} onClick={saveMilestone}>Guardar hito</button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="ms-top"><span className={`status-badge ${milestone.status}`}>{milestone.status}</span><span>{milestone.target_date ?? 'Sin fecha'}</span></div>
+                        <h3>{milestone.title}</h3><p className="ms-desc">{milestone.description || 'Sin descripción.'}</p>
+                        <div><span>Avance {milestone.progress_percent}% ({milestone.completed_task_count}/{milestone.task_count})</span><div className="ms-progress-bar-wrap"><div className="ms-progress-fill" style={{ width: `${milestone.progress_percent}%` }} /></div></div>
+                        {canManage && activeProject.status === 'active' && <button type="button" className="btn-action" onClick={() => setEditingMilestone(milestone)}>Editar hito</button>}
+                      </>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+            {canManage && activeProject.status === 'active' && (
+              <form className="project-form project-form-grid" onSubmit={submitMilestone}>
+                <h3>Crear hito</h3>
+                <label>Título<input value={milestoneDraft.title} onChange={(event) => setMilestoneDraft({ ...milestoneDraft, title: event.target.value })} required maxLength={180} /></label>
+                <label>Fecha objetivo<input type="date" value={milestoneDraft.target_date} onChange={(event) => setMilestoneDraft({ ...milestoneDraft, target_date: event.target.value })} /></label>
+                <label className="wide-field">Descripción<textarea value={milestoneDraft.description} onChange={(event) => setMilestoneDraft({ ...milestoneDraft, description: event.target.value })} /></label>
+                <button className="btn-confirm" disabled={saving}>Crear hito</button>
+              </form>
+            )}
+          </section>
+
+          <section className="project-panel tasks-section">
+            <div className="project-section-heading">
+              <div><h2>Tareas y seguimiento</h2><p>Los estudiantes solo ven tareas asignadas y solo pueden cambiar su estado.</p></div>
+            </div>
+            {tasks.length === 0 ? <p className="empty-inline">No hay tareas disponibles para tu cuenta en este proyecto.</p> : (
+              <div className="project-task-list">
+                {tasks.map((task) => (
+                  <article className="project-task-card" key={task.id}>
+                    {editingTask?.id === task.id ? (
+                      <div className="project-form project-form-grid">
+                        <label>Título<input value={editingTask.draft.title} onChange={(event) => setEditingTask({ ...editingTask, draft: { ...editingTask.draft, title: event.target.value } })} /></label>
+                        <label>UUID responsable<input value={editingTask.draft.assigned_to} onChange={(event) => setEditingTask({ ...editingTask, draft: { ...editingTask.draft, assigned_to: event.target.value } })} /></label>
+                        <label>Hito<select value={editingTask.draft.milestone_id} onChange={(event) => setEditingTask({ ...editingTask, draft: { ...editingTask.draft, milestone_id: event.target.value } })}><option value="">Sin hito</option>{milestones.map((milestone) => <option key={milestone.id} value={milestone.id}>{milestone.title}</option>)}</select></label>
+                        <label>Prioridad<select value={editingTask.draft.priority} onChange={(event) => setEditingTask({ ...editingTask, draft: { ...editingTask.draft, priority: event.target.value as ProjectTaskPriority } })}><option value="low">Baja</option><option value="medium">Media</option><option value="high">Alta</option></select></label>
+                        <label>Fecha límite<input type="date" value={editingTask.draft.due_date} onChange={(event) => setEditingTask({ ...editingTask, draft: { ...editingTask.draft, due_date: event.target.value } })} /></label>
+                        <label className="wide-field">Descripción<textarea value={editingTask.draft.description} onChange={(event) => setEditingTask({ ...editingTask, draft: { ...editingTask.draft, description: event.target.value } })} /></label>
+                        <button type="button" className="btn-confirm" disabled={saving} onClick={saveTask}>Guardar tarea</button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="task-card-heading">
+                          <div><h3>{task.title}</h3><p>{task.description || 'Sin descripción.'}</p></div>
+                          <span className="status-badge">{taskStatusLabels[task.status]}</span>
+                        </div>
+                        <div className="task-card-meta">
+                          <span>Responsable: {task.assignee.name}</span><span>Prioridad: {task.priority}</span><span>Fecha: {task.due_date ?? 'Sin fecha'}</span>
+                          <span>Hito: {milestones.find((item) => item.id === task.milestone_id)?.title ?? 'Sin hito'}</span>
+                        </div>
+                        <div className="task-card-actions">
+                          {(canManage || (isStudent && task.assigned_to === user?.id)) && (
+                            <label>Estado
+                              <select className="task-status-select" value={task.status} disabled={saving || activeProject.status !== 'active'} onChange={(event) => handleStatusChange(task, event.target.value as ProjectTaskStatus)}>
+                                {Object.entries(taskStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                              </select>
+                            </label>
+                          )}
+                          {canManage && activeProject.status === 'active' && <button type="button" className="btn-action" onClick={() => setEditingTask({ id: task.id, draft: { title: task.title, description: task.description ?? '', assigned_to: task.assigned_to, milestone_id: task.milestone_id ?? '', priority: task.priority, due_date: task.due_date ?? '' } })}>Editar tarea</button>}
+                          {(canManage || (isStudent && task.assigned_to === user?.id)) && <button type="button" className="btn-action" onClick={() => void showTaskHistory(task)}>Historial</button>}
+                          {isStudent && task.assigned_to === user?.id && activeProject.status === 'active' && <button type="button" className="btn-action primary-submit" onClick={() => { setUploadTask(task); setUploadFile(null); setUploadDescription(''); setUploadClassification('confidential'); }}>Entregar evidencia</button>}
+                          {canManage && activeProject.status === 'active' && <button type="button" className="btn-action primary-submit" onClick={() => { setUploadTask(task); setUploadFile(null); setUploadDescription(''); setUploadClassification('confidential'); }}>Registrar evidencia</button>}
+                        </div>
+                        {(evidenceByTask.get(task.id) ?? []).length > 0 && (
+                          <ul className="evidence-list">
+                            {(evidenceByTask.get(task.id) ?? []).map((evidence) => (
+                              <li key={evidence.id}>
+                                <span><strong>{evidence.file_name}</strong> · {classificationLabels[evidence.classification]} · {evidence.uploader_name ?? 'Usuario'} · {new Date(evidence.uploaded_at).toLocaleString('es-MX')}</span>
+                                <button type="button" className="btn-action" onClick={() => void downloadEvidence(evidence)}>Descargar protegido</button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+            {canManage && activeProject.status === 'active' && (
+              <form className="project-form project-form-grid" onSubmit={submitTask}>
+                <h3>Crear tarea</h3>
+                <label>Título<input value={taskDraft.title} onChange={(event) => setTaskDraft({ ...taskDraft, title: event.target.value })} required maxLength={180} /></label>
+                <label>UUID responsable<input value={taskDraft.assigned_to} onChange={(event) => setTaskDraft({ ...taskDraft, assigned_to: event.target.value })} required /></label>
+                <label>Hito<select value={taskDraft.milestone_id} onChange={(event) => setTaskDraft({ ...taskDraft, milestone_id: event.target.value })}><option value="">Sin hito</option>{milestones.map((milestone) => <option key={milestone.id} value={milestone.id}>{milestone.title}</option>)}</select></label>
+                <label>Prioridad<select value={taskDraft.priority} onChange={(event) => setTaskDraft({ ...taskDraft, priority: event.target.value as ProjectTaskPriority })}><option value="low">Baja</option><option value="medium">Media</option><option value="high">Alta</option></select></label>
+                <label>Fecha límite<input type="date" value={taskDraft.due_date} onChange={(event) => setTaskDraft({ ...taskDraft, due_date: event.target.value })} /></label>
+                <label className="wide-field">Descripción<textarea value={taskDraft.description} onChange={(event) => setTaskDraft({ ...taskDraft, description: event.target.value })} /></label>
+                <button className="btn-confirm" disabled={saving}>Crear y asignar tarea</button>
+              </form>
+            )}
+          </section>
+
+          <section className="project-panel">
+            <div className="project-section-heading">
+              <div><h2>Evidencias y entregables autorizados</h2><p>Los metadatos y archivos se filtran por la clasificación, el alcance y la membresía vigentes.</p></div>
+            </div>
+            {evidences.length === 0 ? <p className="empty-inline">No hay evidencias disponibles para tu cuenta.</p> : (
+              <ul className="evidence-list">
+                {evidences.map((evidence) => (
+                  <li key={evidence.id}>
+                    <span><strong>{evidence.file_name}</strong> · {classificationLabels[evidence.classification]} · Tarea: {tasks.find((task) => task.id === evidence.task_id)?.title ?? evidence.task_id} · {evidence.uploader_name ?? 'Usuario'} · {new Date(evidence.uploaded_at).toLocaleString('es-MX')}</span>
+                    <button type="button" className="btn-action" onClick={() => void downloadEvidence(evidence)}>Descargar protegido</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+
+      {uploadTask && (
+        <div className="coordinator-modal-overlay" onClick={() => setUploadTask(null)}>
+          <form className="coordinator-modal-box project-form" onSubmit={submitEvidence} onClick={(event) => event.stopPropagation()}>
+            <h2>Entregar evidencia: {uploadTask.title}</h2>
+            <label>Archivo (PDF, Office, imagen, TXT o CSV; máximo 20 MB)
+              <input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.txt,.csv" required onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} />
+            </label>
+            <label>Descripción<textarea value={uploadDescription} onChange={(event) => setUploadDescription(event.target.value)} maxLength={5000} /></label>
+            {!isStudent && <label>Clasificación<select value={uploadClassification} onChange={(event) => setUploadClassification(event.target.value as EvidenceClassification)}><option value="public">Pública</option><option value="internal">Interna</option><option value="confidential">Confidencial</option></select></label>}
+            {isStudent && <p>La evidencia estudiantil se clasifica como confidencial y solo es accesible para el responsable del proyecto y la persona asignada a esta tarea con membresía activa.</p>}
+            <div className="modal-bottom-actions">
+              <button type="button" className="btn-cancel" onClick={() => setUploadTask(null)}>Cancelar</button>
+              <button type="submit" className="btn-confirm" disabled={saving}>{saving ? 'Cargando…' : 'Subir evidencia'}</button>
+            </div>
+          </form>
         </div>
       )}
 
-      {/* Modal Validación de Evidencia */}
-      {validatingTask && validatingTask.deliverableEvidence && (
-        <div className="modal-overlay" onClick={() => setValidatingTask(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Validar Entregable Técnico</h2>
-              <button
-                type="button"
-                className="modal-close-btn"
-                onClick={() => setValidatingTask(null)}
-              >
-                ✕
-              </button>
-            </div>
-            <div className="modal-body">
-              <div>
-                <strong style={{ fontSize: '13px', color: '#101b2d' }}>
-                  {validatingTask.title}
-                </strong>
-                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-                  Entregado por: {validatingTask.deliverableEvidence.submittedBy}
-                </div>
-              </div>
-
-              <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#475569', display: 'block' }}>
-                  ARCHIVO ADJUNTO
-                </span>
-                <strong style={{ fontSize: '13px' }}>
-                  📎 {validatingTask.deliverableEvidence.fileName} ({validatingTask.deliverableEvidence.fileSize})
-                </strong>
-                <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#334155' }}>
-                  {validatingTask.deliverableEvidence.description}
-                </p>
-              </div>
-
-              <div className="form-group">
-                <label>Observaciones de Validación / Retroalimentación</label>
-                <textarea
-                  placeholder="Fundamentación formal de la validación o ajustes requeridos..."
-                  value={validationFeedback}
-                  onChange={(e) => setValidationFeedback(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn-action"
-                onClick={() => setValidatingTask(null)}
-                disabled={validating}
-              >
-                Cerrar
-              </button>
-              <button
-                type="button"
-                className="btn-action"
-                style={{ background: '#fee2e2', color: '#991b1b', borderColor: '#fca5a5' }}
-                onClick={() => void handleValidateEvidence(false)}
-                disabled={validating}
-              >
-                Requerir Ajustes
-              </button>
-              <button
-                type="button"
-                className="btn-action primary-submit"
-                onClick={() => void handleValidateEvidence(true)}
-                disabled={validating}
-              >
-                {validating ? 'Validando en servidor...' : 'Aprobar Entregable'}
-              </button>
-            </div>
+      {taskHistory && (
+        <div className="coordinator-modal-overlay" onClick={() => setTaskHistory(null)}>
+          <div className="coordinator-modal-box" onClick={(event) => event.stopPropagation()}>
+            <h2>Historial de tarea</h2>
+            {taskHistory.length === 0 ? <p>No hay modificaciones registradas.</p> : (
+              <ol className="task-history-list">
+                {taskHistory.map((event) => <li key={event.id}><strong>{event.action}</strong> · {event.actor_name ?? 'Usuario'} · {new Date(event.created_at).toLocaleString('es-MX')}<pre>{JSON.stringify(event.changes, null, 2)}</pre></li>)}
+              </ol>
+            )}
+            <button type="button" className="btn-cancel" onClick={() => setTaskHistory(null)}>Cerrar</button>
           </div>
         </div>
       )}

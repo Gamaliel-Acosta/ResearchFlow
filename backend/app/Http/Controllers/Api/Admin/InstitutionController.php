@@ -12,6 +12,7 @@ use App\Http\Resources\InstitutionResource;
 use App\Http\Resources\ProposalResource;
 use App\Models\CoordinatorInstitution;
 use App\Models\Institution;
+use App\Models\Project;
 use App\Models\Proposal;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -167,9 +168,31 @@ class InstitutionController extends Controller
             ->where('is_active', true)
             ->firstOrFail();
 
-        $proposal->update([
-            'institution_id' => $institution->id,
-        ]);
+        $proposal = DB::transaction(function () use ($proposal, $institution) {
+            $lockedProposal = Proposal::query()
+                ->whereKey($proposal->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $lockedInstitution = Institution::query()
+                ->whereKey($institution->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $lockedInstitution->is_active) {
+                throw ValidationException::withMessages([
+                    'institution_id' => 'La institución debe estar activa.',
+                ]);
+            }
+            if (Project::query()->where('proposal_id', $lockedProposal->id)->exists()) {
+                throw ValidationException::withMessages([
+                    'institution_id' => 'No se puede cambiar la institución de una propuesta que ya originó un proyecto.',
+                ]);
+            }
+
+            $lockedProposal->update(['institution_id' => $lockedInstitution->id]);
+
+            return $lockedProposal;
+        });
 
         return new ProposalResource(
             $proposal->refresh()->load(['researcher', 'currentRevision'])
