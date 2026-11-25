@@ -65,30 +65,23 @@ export interface ProposalStatusResponse {
   submitted_at?: string | null;
 }
 
-// Sección 8: Consultar observaciones y retroalimentación (GET /api/proposals/{proposal}/feedback)
-export interface ProposalFeedbackItem {
-  id?: string;
-  author?: string;
-  role?: string;
-  date?: string;
-  comments: string;
-  verdict?: 'approved' | 'changes_requested' | 'rejected';
-  decision?: string;
-}
-
-export interface ProposalFeedbackResponse {
-  revision_id: string;
-  feedback: ProposalFeedbackItem[];
-}
-
 // Respuesta de recurso único del backend
 export interface ProposalBackendResponse {
   id: string;
+  researcher_id?: string;
   title: string;
   description: string;
   category?: string;
   metadata?: Record<string, unknown>;
   status: ProposalStatus;
+  current_revision_id?: string | null;
+  current_revision?: {
+    id: string;
+    revision_number: number;
+    status: string;
+    submitted_at?: string | null;
+  } | null;
+  institution_id?: string | null;
   created_at?: string;
   updated_at?: string;
   owner?: {
@@ -131,6 +124,7 @@ export interface Proposal {
   createdAt: string;
   updatedAt: string;
   activeRevisionId?: string;
+  activeRevisionNumber?: number;
   revisions?: ProposalRevision[];
   evaluations?: EvaluationRecord[];
   coordinatorDecision?: {

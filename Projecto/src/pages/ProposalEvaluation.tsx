@@ -8,7 +8,6 @@ import {
   type EvaluationDraftPayload,
   type EvaluationRubric,
   type EvaluationSubmitPayload,
-  INSTITUTIONAL_RUBRIC_V1,
 } from '../types/evaluations';
 import { type Proposal } from '../types/proposals';
 import { getApiErrorMessage } from '../utils/apiErrors';
@@ -28,7 +27,7 @@ export default function ProposalEvaluation() {
 
   // Estados del Evaluador
   const [assignments, setAssignments] = useState<EvaluationAssignment[]>([]);
-  const [activeRubric, setActiveRubric] = useState<EvaluationRubric>(INSTITUTIONAL_RUBRIC_V1);
+  const [activeRubric, setActiveRubric] = useState<EvaluationRubric | null>(null);
   const [evaluatingAssignment, setEvaluatingAssignment] = useState<EvaluationAssignment | null>(
     null,
   );
@@ -49,17 +48,20 @@ export default function ProposalEvaluation() {
     setErrorMessage('');
 
     try {
-      // 1. Cargar rúbrica activa institucional
-      try {
-        const rubricData = await evaluationService.getActiveRubric();
-        setActiveRubric(rubricData);
-      } catch {
-        // En caso de que el endpoint no esté disponible, se mantiene la rúbrica oficial v1.0
-        setActiveRubric(INSTITUTIONAL_RUBRIC_V1);
-      }
-
-      // 2. Si es evaluador, cargar asignaciones del evaluador
+      // 1. La rúbrica y las asignaciones provienen del backend.
       if (isEvaluator) {
+        setActiveRubric(null);
+        try {
+          setActiveRubric(await evaluationService.getActiveRubric());
+        } catch (err: unknown) {
+          setErrorMessage(
+            getApiErrorMessage(
+              err,
+              'No fue posible obtener la rúbrica institucional vigente.',
+            ),
+          );
+        }
+
         try {
           const asgs = await evaluationService.getEvaluatorAssignments();
           setAssignments(asgs);
@@ -119,9 +121,14 @@ export default function ProposalEvaluation() {
     try {
       const evalData = await evaluationService.getAssignmentEvaluation(assignment.id);
       setCurrentEvaluation(evalData);
-    } catch {
-      // Si aún no existe evaluación, inicia en blanco
-      setCurrentEvaluation(null);
+    } catch (err: unknown) {
+      setEvaluatingAssignment(null);
+      setErrorMessage(
+        getApiErrorMessage(
+          err,
+          'No fue posible consultar la evaluación asignada en el backend.',
+        ),
+      );
     } finally {
       setLoadingEvaluation(false);
     }
@@ -131,23 +138,34 @@ export default function ProposalEvaluation() {
   const handleSaveDraft = async (payload: EvaluationDraftPayload) => {
     if (!evaluatingAssignment) return;
 
-    const saved = await evaluationService.saveDraftEvaluation(evaluatingAssignment.id, payload);
-    setCurrentEvaluation(saved);
-    setSuccessMessage('Borrador guardado exitosamente en el servidor.');
+    try {
+      const saved = await evaluationService.saveDraftEvaluation(evaluatingAssignment.id, payload);
+      setCurrentEvaluation(saved);
+      setSuccessMessage('Borrador guardado exitosamente en el servidor.');
+    } catch (err: unknown) {
+      const message = getApiErrorMessage(err, 'No fue posible guardar el borrador.');
+      setErrorMessage(message);
+      throw err;
+    }
   };
 
   // Enviar evaluación técnica definitiva (POST /api/evaluator/assignments/{assignment}/evaluation/submit)
   const handleSubmitFinal = async (payload: EvaluationSubmitPayload) => {
     if (!evaluatingAssignment) return;
 
-    const submitted = await evaluationService.submitEvaluation(evaluatingAssignment.id, payload);
-    setCurrentEvaluation(submitted);
-    setSuccessMessage(
-      `Dictamen registrado y confirmado por el backend. Calificación final: ${submitted.calculated_score || 'N/D'} pts.`,
-    );
+    try {
+      const submitted = await evaluationService.submitEvaluation(evaluatingAssignment.id, payload);
+      setCurrentEvaluation(submitted);
+      setSuccessMessage(
+        `Dictamen registrado y confirmado por el backend. Calificación final: ${submitted.calculated_score || 'N/D'} pts.`,
+      );
 
-    // Actualizar lista de asignaciones
-    void loadData();
+      void loadData();
+    } catch (err: unknown) {
+      const message = getApiErrorMessage(err, 'No fue posible enviar la evaluación.');
+      setErrorMessage(message);
+      throw err;
+    }
   };
 
   return (
@@ -216,8 +234,16 @@ export default function ProposalEvaluation() {
             <div>
               <h3>Mis Asignaciones de Evaluación</h3>
               <p className="rubric-reference-text">
-                Rúbrica activa: <strong>{activeRubric.name} (v{activeRubric.version})</strong> ·
-                Máx: {activeRubric.maximum_score} puntos (6 criterios ponderados).
+                Rúbrica activa:{' '}
+                <strong>
+                  {activeRubric?.name || 'No disponible'}
+                  {activeRubric ? ` (v${activeRubric.version})` : ''}
+                </strong>
+                {activeRubric && (
+                  <>
+                    {' '}· Máx: {activeRubric.maximum_score} puntos (6 criterios ponderados).
+                  </>
+                )}
               </p>
             </div>
             <span className="assignments-count-tag">
@@ -243,7 +269,7 @@ export default function ProposalEvaluation() {
                     <div>
                       <div className="assignment-top">
                         <span className="prop-code">
-                          {asg.proposal?.code || 'PROP-ASIGNADA'}
+                          {asg.proposal?.code || `PROP-${asg.proposal_id?.slice(0, 8) || 'ASIGNADA'}`}
                         </span>
                         <span className={`status-pill ${asg.status}`}>
                           {isCompleted
@@ -254,7 +280,9 @@ export default function ProposalEvaluation() {
                         </span>
                       </div>
 
-                      <h4 className="prop-title">{asg.proposal?.title || 'Sin título'}</h4>
+                      <h4 className="prop-title">
+                        {asg.revision?.title || asg.proposal?.title || 'Sin título'}
+                      </h4>
 
                       <div className="prop-meta-list">
                         <span>
@@ -263,7 +291,7 @@ export default function ProposalEvaluation() {
                         </span>
                         <span>
                           <strong>Área / Categoría:</strong>{' '}
-                          {asg.proposal?.category || 'General'}
+                          {asg.revision?.category || asg.proposal?.category || 'General'}
                         </span>
                         <span>
                           <strong>Revisión:</strong> #{asg.revision?.revision_number || 1}
@@ -276,9 +304,11 @@ export default function ProposalEvaluation() {
                         </span>
                       </div>
 
-                      {asg.proposal?.description && (
+                      {(asg.revision?.description || asg.proposal?.description) && (
                         <div className="prop-abstract-preview">
-                          <strong>Resumen:</strong> {asg.proposal.description.slice(0, 160)}...
+                          <strong>Resumen:</strong>{' '}
+                          {(asg.revision?.description || asg.proposal?.description || '').slice(0, 160)}
+                          ...
                         </div>
                       )}
                     </div>
@@ -288,11 +318,13 @@ export default function ProposalEvaluation() {
                         type="button"
                         className={`btn-eval-action ${!isCompleted ? 'primary' : 'secondary'}`}
                         onClick={() => void handleOpenEvaluation(asg)}
-                        disabled={isCancelled}
+                        disabled={isCancelled || !activeRubric}
                       >
                         {isCompleted
                           ? 'Consultar Dictamen Emitido'
-                          : 'Evaluar con Rúbrica v1.0'}
+                          : activeRubric
+                            ? 'Evaluar con Rúbrica v1.0'
+                            : 'Rúbrica no disponible'}
                       </button>
                     </div>
                   </div>
@@ -313,7 +345,7 @@ export default function ProposalEvaluation() {
                 <p>Cargando evaluación desde el servidor...</p>
               </div>
             </div>
-          ) : (
+          ) : activeRubric ? (
             <RubricEvaluationForm
               key={`${evaluatingAssignment.id}-${currentEvaluation?.id || 'new'}`}
               assignment={evaluatingAssignment}
@@ -327,6 +359,16 @@ export default function ProposalEvaluation() {
                 setCurrentEvaluation(null);
               }}
             />
+          ) : (
+            <div className="rubric-modal-overlay" role="alert">
+              <div className="loading-state-box">
+                La rúbrica institucional no está disponible. No se puede iniciar ni enviar una
+                evaluación sin la versión activa del backend.
+                <button type="button" onClick={() => setEvaluatingAssignment(null)}>
+                  Cerrar
+                </button>
+              </div>
+            </div>
           )}
         </>
       )}

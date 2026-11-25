@@ -4,7 +4,7 @@ export type CoordinatorDecisionVerdict = 'favorable' | 'requires_changes' | 'unf
 
 export interface EvaluationCriterionDescriptor {
   score: number;
-  level: string;
+  label: string;
   description: string;
 }
 
@@ -31,7 +31,12 @@ export interface EvaluationRubric {
 export interface EvaluationCriterionResponse {
   criterion_id: string;
   score: number; // 0 a 4
-  observations: string; // Obligatoria si score <= 2
+  observations?: string | null; // Obligatoria si score <= 2
+  criterion?: {
+    name?: string;
+    weight?: number | string;
+    position?: number;
+  };
 }
 
 export interface EvaluationAssignment {
@@ -48,7 +53,7 @@ export interface EvaluationAssignment {
   proposal?: {
     id: string;
     code?: string;
-    title: string;
+    title?: string;
     description?: string;
     category?: string;
     owner?: {
@@ -61,6 +66,9 @@ export interface EvaluationAssignment {
     id: string;
     proposal_id: string;
     revision_number?: number;
+    title?: string;
+    description?: string | null;
+    category?: string | null;
     status: string;
     submitted_at?: string | null;
     documents?: {
@@ -76,6 +84,7 @@ export interface Evaluation {
   id: string;
   assignment_id: string;
   rubric_id: string;
+  evaluator_id?: string;
   status: 'draft' | 'submitted';
   calculated_score?: number | string | null;
   suggested_verdict?: EvaluationVerdict | null;
@@ -116,7 +125,8 @@ export interface CoordinatorDecision {
   decision: CoordinatorDecisionVerdict;
   observations: string;
   decision_number?: number;
-  created_at: string;
+  decided_at?: string;
+  created_at?: string;
 }
 
 export interface CoordinatorDecisionPayload {
@@ -125,21 +135,32 @@ export interface CoordinatorDecisionPayload {
 }
 
 export interface PublishedEvaluationSummary {
+  id?: string;
+  assignment_id?: string;
+  status?: string;
   calculated_score?: number | string;
   suggested_verdict?: EvaluationVerdict;
   verdict: EvaluationVerdict;
-  general_comments?: string;
+  verdict_justification?: string | null;
+  general_comments?: string | null;
   submitted_at?: string;
   responses?: {
+    criterion_id?: string;
+    criterion?: {
+      name?: string;
+      weight?: number | string;
+      position?: number;
+    };
     criterion_name?: string;
     score: number;
-    observations?: string;
+    observations?: string | null;
   }[];
 }
 
 export interface PublishedFeedback {
   proposal_id: string;
   revision_id: string;
+  decision?: CoordinatorDecision;
   coordinator_decision?: CoordinatorDecision;
   evaluations: PublishedEvaluationSummary[];
   published_at?: string;
@@ -151,27 +172,27 @@ export interface PublishedFeedback {
 export const RUBRIC_LEVEL_DESCRIPTORS: EvaluationCriterionDescriptor[] = [
   {
     score: 0,
-    level: 'No presentado',
+    label: 'No presentado',
     description: 'No existe información suficiente para evaluar el criterio.',
   },
   {
     score: 1,
-    level: 'Deficiente',
+    label: 'Deficiente',
     description: 'Presenta problemas importantes y no satisface los requisitos básicos.',
   },
   {
     score: 2,
-    level: 'Parcial',
+    label: 'Parcial',
     description: 'Cumple algunos requisitos, pero necesita mejoras relevantes.',
   },
   {
     score: 3,
-    level: 'Satisfactorio',
+    label: 'Satisfactorio',
     description: 'Cumple los requisitos establecidos con observaciones menores.',
   },
   {
     score: 4,
-    level: 'Excelente',
+    label: 'Excelente',
     description: 'Cumple plenamente los requisitos y presenta una fundamentación sólida.',
   },
 ];
@@ -194,11 +215,11 @@ export const INSTITUTIONAL_RUBRIC_V1: EvaluationRubric = {
         'Evalúa si la propuesta identifica claramente un problema de investigación, explica su importancia y demuestra por qué merece ser estudiado.',
       descriptors: {
         aspects: [
-          'Claridad y delimitación del problema',
-          'Contextualización',
-          'Evidencia que respalde su existencia',
-          'Justificación académica, científica o social',
-          'Pertinencia de la investigación',
+          'Claridad y delimitación del problema.',
+          'Contextualización del problema.',
+          'Evidencia que respalde su existencia.',
+          'Justificación académica, científica o social.',
+          'Pertinencia de la investigación.',
         ],
         levels: RUBRIC_LEVEL_DESCRIPTORS,
       },
@@ -209,14 +230,14 @@ export const INSTITUTIONAL_RUBRIC_V1: EvaluationRubric = {
       weight: '15.00',
       position: 2,
       description:
-        'Evalúa si los objetivos expresan con claridad lo que se pretende conseguir y corresponden con el problema planteado.',
+        'Evalúa si los objetivos expresan con claridad lo que se pretende conseguir y si corresponden con el problema planteado.',
       descriptors: {
         aspects: [
-          'Claridad del objetivo general',
-          'Coherencia de los objetivos específicos',
-          'Correspondencia entre objetivos y problema',
-          'Delimitación del alcance',
-          'Posibilidad de comprobar los resultados',
+          'Claridad del objetivo general.',
+          'Coherencia de los objetivos específicos.',
+          'Correspondencia entre objetivos y problema.',
+          'Delimitación del alcance.',
+          'Posibilidad de comprobar los resultados.',
         ],
         levels: RUBRIC_LEVEL_DESCRIPTORS,
       },
@@ -227,14 +248,14 @@ export const INSTITUTIONAL_RUBRIC_V1: EvaluationRubric = {
       weight: '15.00',
       position: 3,
       description:
-        'Evalúa la calidad de las fuentes y su utilización para sustentar la investigación.',
+        'Evalúa la calidad de las fuentes consultadas y la manera en que se utilizan para sustentar la investigación.',
       descriptors: {
         aspects: [
-          'Pertinencia de las fuentes',
-          'Actualidad de las referencias cuando el tema lo requiera',
-          'Investigaciones relacionadas',
-          'Comprensión de conceptos principales',
-          'Relación entre antecedentes y problema',
+          'Pertinencia de las fuentes bibliográficas.',
+          'Actualidad de las referencias cuando el tema lo requiera.',
+          'Uso de investigaciones y trabajos relacionados.',
+          'Comprensión de los conceptos principales.',
+          'Relación entre los antecedentes y el problema investigado.',
         ],
         levels: RUBRIC_LEVEL_DESCRIPTORS,
       },
@@ -248,11 +269,11 @@ export const INSTITUTIONAL_RUBRIC_V1: EvaluationRubric = {
         'Evalúa si el procedimiento propuesto permite responder al problema y alcanzar los objetivos.',
       descriptors: {
         aspects: [
-          'Coherencia del enfoque',
-          'Justificación del tipo y diseño de investigación',
-          'Descripción de métodos y procedimientos',
-          'Selección de técnicas e instrumentos',
-          'Correspondencia entre metodología, objetivos y resultados esperados',
+          'Coherencia del enfoque de investigación.',
+          'Justificación del tipo y diseño de investigación.',
+          'Descripción de métodos y procedimientos.',
+          'Selección de técnicas e instrumentos.',
+          'Correspondencia entre metodología, objetivos y resultados esperados.',
         ],
         levels: RUBRIC_LEVEL_DESCRIPTORS,
       },
@@ -266,11 +287,11 @@ export const INSTITUTIONAL_RUBRIC_V1: EvaluationRubric = {
         'Evalúa si la investigación puede realizarse con los recursos y el tiempo disponibles.',
       descriptors: {
         aspects: [
-          'Cronograma',
-          'Recursos humanos y materiales',
-          'Acceso a información, participantes o infraestructura',
-          'Riesgos y limitaciones',
-          'Correspondencia entre actividades y tiempo estimado',
+          'Cronograma de actividades.',
+          'Disponibilidad de recursos humanos y materiales.',
+          'Acceso a información, participantes o infraestructura.',
+          'Identificación de riesgos y limitaciones.',
+          'Correspondencia entre actividades y tiempo estimado.',
         ],
         levels: RUBRIC_LEVEL_DESCRIPTORS,
       },
@@ -281,14 +302,14 @@ export const INSTITUTIONAL_RUBRIC_V1: EvaluationRubric = {
       weight: '10.00',
       position: 6,
       description:
-        'Evalúa las posibles aportaciones y el cumplimiento de principios éticos.',
+        'Evalúa las posibles aportaciones de la investigación y el cumplimiento de principios éticos.',
       descriptors: {
         aspects: [
-          'Contribución académica, tecnológica o social',
-          'Beneficiarios potenciales',
-          'Consideraciones éticas aplicables',
-          'Protección de datos y privacidad',
-          'Posibles consecuencias negativas',
+          'Contribución académica, tecnológica o social.',
+          'Beneficiarios potenciales.',
+          'Consideraciones éticas aplicables.',
+          'Protección de datos y privacidad, cuando corresponda.',
+          'Identificación de posibles consecuencias negativas.',
         ],
         levels: RUBRIC_LEVEL_DESCRIPTORS,
       },

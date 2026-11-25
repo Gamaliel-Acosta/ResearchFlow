@@ -13,7 +13,6 @@ import {
   type EvaluationSubmitPayload,
   type PublishedFeedback,
 } from '../types/evaluations';
-import type { AssignedReview, Proposal } from '../types/proposals';
 
 // Fixture demostrativa de asignaciones para desarrollo explícito
 const demoAssignmentsFixture: EvaluationAssignment[] = [
@@ -290,9 +289,22 @@ export const evaluationService = {
       return confirmed;
     }
 
+    if (payload.responses?.length) {
+      await this.saveDraftEvaluation(assignmentId, {
+        responses: payload.responses,
+        verdict: payload.verdict,
+        verdict_justification: payload.verdict_justification,
+        general_comments: payload.general_comments,
+      });
+    }
+
     const response = await api.post<{ data: Evaluation } | Evaluation>(
       `/api/evaluator/assignments/${assignmentId}/evaluation/submit`,
-      payload,
+      {
+        verdict: payload.verdict,
+        verdict_justification: payload.verdict_justification || null,
+        general_comments: payload.general_comments || null,
+      },
     );
     return 'data' in response.data && response.data.data
       ? response.data.data
@@ -334,6 +346,31 @@ export const evaluationService = {
   },
 
   /**
+   * GET /api/proposals/{proposal}/revisions/{revision}/assignments
+   * Lista asignaciones únicamente dentro del ámbito del coordinador autenticado.
+   */
+  async getRevisionAssignments(
+    proposalId: string,
+    revisionId: string,
+  ): Promise<EvaluationAssignment[]> {
+    if (isDemoModeEnabled()) {
+      return demoAssignmentsFixture.filter(
+        (assignment) =>
+          assignment.proposal_id === proposalId &&
+          assignment.revision_id === revisionId,
+      );
+    }
+
+    const response = await api.get<
+      { data: EvaluationAssignment[] } | EvaluationAssignment[]
+    >(`/api/proposals/${proposalId}/revisions/${revisionId}/assignments`);
+    if (Array.isArray(response.data)) {
+      return response.data;
+    }
+    return response.data.data;
+  },
+
+  /**
    * DELETE /api/coordinator/assignments/{assignment}
    * Coordinador cancela una asignación no completada.
    */
@@ -368,8 +405,19 @@ export const evaluationService = {
     revisionId: string,
   ): Promise<Evaluation[]> {
     if (isDemoModeEnabled()) {
+      const assignmentIds = new Set(
+        demoAssignmentsFixture
+          .filter(
+            (assignment) =>
+              assignment.proposal_id === proposalId &&
+              assignment.revision_id === revisionId,
+          )
+          .map((assignment) => assignment.id),
+      );
       return Object.values(demoEvaluationsFixture).filter(
-        (e) => e.status === 'submitted',
+        (evaluation) =>
+          evaluation.status === 'submitted' &&
+          assignmentIds.has(evaluation.assignment_id),
       );
     }
 
@@ -479,100 +527,20 @@ export const evaluationService = {
     const response = await api.get<{ data: PublishedFeedback } | PublishedFeedback>(
       `/api/proposals/${proposalId}/feedback`,
     );
-    return 'data' in response.data && response.data.data
+    const feedback = 'data' in response.data && response.data.data
       ? response.data.data
       : (response.data as PublishedFeedback);
-  },
-
-  // ---------------------------------------------------------------------------
-  // Métodos de compatibilidad con vistas previas
-  // ---------------------------------------------------------------------------
-
-  async getAssignedReviews(): Promise<AssignedReview[]> {
-    const assignments = await this.getEvaluatorAssignments();
-    return assignments.map((a) => ({
-      reviewId: a.id,
-      proposalId: a.proposal?.id || a.proposal_id || a.id,
-      proposalCode: a.proposal?.code || 'PROP-PENDING',
-      proposalTitle: a.proposal?.title || 'Sin título',
-      researchArea: a.proposal?.category || 'General',
-      abstract: a.proposal?.description || '',
-      principalInvestigatorName: a.proposal?.owner?.name || 'Investigador',
-      submissionDate: a.revision?.submitted_at || a.assigned_at || '',
-      deadlineDate: a.assigned_at || '',
-      status: a.status === 'completed' ? 'completed' : 'pending',
-      evaluatorId: a.evaluator_id,
-    }));
-  },
-
-  async assignEvaluatorToProposal(
-    proposalId: string,
-    evaluatorId: string,
-    _deadlineDate?: string,
-  ): Promise<AssignedReview> {
-    const assignments = await this.assignEvaluators(proposalId, 'latest', [evaluatorId]);
-    const first = assignments[0];
-    return {
-      reviewId: first?.id || `asg-${Date.now()}`,
-      proposalId,
-      proposalCode: 'PROP-ASG',
-      proposalTitle: 'Propuesta asignada',
-      researchArea: 'General',
-      abstract: '',
-      principalInvestigatorName: 'Investigador',
-      submissionDate: new Date().toISOString(),
-      deadlineDate: _deadlineDate || '',
-      status: 'pending',
-      evaluatorId,
-    };
-  },
-
-  async issueInstitutionalDecision(
-    proposalId: string,
-    verdict: 'approved' | 'changes_requested' | 'rejected',
-    observations: string,
-  ): Promise<{ message: string; proposal: Proposal }> {
-    const contractDecision: CoordinatorDecisionPayload = {
-      decision: verdict === 'approved' ? 'favorable' : verdict === 'rejected' ? 'unfavorable' : 'requires_changes',
-      observations,
-    };
-    await this.recordCoordinatorDecision(proposalId, 'latest', contractDecision);
-    return {
-      message: 'Resolución institucional registrada en el servidor.',
-      proposal: {
-        id: proposalId,
-        code: 'PROP-RES',
-        title: 'Propuesta Dictaminada',
-        description: 'Propuesta con dictamen',
-        researchArea: 'General',
-        principalInvestigator: { id: 'usr-inv', name: 'Investigador', email: 'inv@demo.edu' },
-        collaborators: [],
-        budget: 100000,
-        durationMonths: 12,
-        status: verdict === 'approved' ? 'approved' : 'changes_requested',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        coordinatorDecision: {
-          coordinatorName: 'Coordinador en turno',
-          verdict,
-          decidedAt: new Date().toISOString(),
-          observations,
-        },
-      },
-    };
-  },
-
-  async activateProject(proposalId: string): Promise<{ message: string; projectId: string }> {
-    if (isDemoModeEnabled()) {
-      return {
-        message: '[DEMO] Proyecto activado en entorno de demostración.',
-        projectId: `demo-prj-${proposalId}`,
-      };
+    const decision = feedback.decision || feedback.coordinator_decision;
+    if (!decision || !Array.isArray(feedback.evaluations)) {
+      throw new Error('La respuesta de retroalimentación no cumple el contrato del backend.');
     }
 
-    const response = await api.post<{ message: string; projectId: string }>(
-      `/api/coordinator/proposals/${proposalId}/activate`,
-    );
-    return response.data;
+    return {
+      ...feedback,
+      decision,
+      coordinator_decision: decision,
+      published_at:
+        feedback.published_at || decision.decided_at || decision.created_at,
+    };
   },
 };

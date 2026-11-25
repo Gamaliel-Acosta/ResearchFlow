@@ -90,7 +90,7 @@ class EvaluationAssignmentService
             }
 
             return ProposalRevisionEvaluator::query()
-                ->with(['revision.proposal', 'evaluator'])
+                ->with(['revision.proposal.researcher', 'evaluator'])
                 ->where('proposal_revision_id', $revision->id)
                 ->whereIn('evaluator_id', $evaluatorIds)
                 ->get();

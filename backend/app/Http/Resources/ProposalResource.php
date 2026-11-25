@@ -22,6 +22,17 @@ class ProposalResource extends JsonResource
             'institution_id' => $this->institution_id,
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
+            'owner' => $this->whenLoaded('researcher', fn () => [
+                'id' => $this->researcher->id,
+                'name' => $this->researcher->name,
+                'email' => $this->researcher->email,
+            ]),
+            'current_revision' => $this->whenLoaded('currentRevision', fn () => [
+                'id' => $this->currentRevision->id,
+                'revision_number' => $this->currentRevision->revision_number,
+                'status' => $this->currentRevision->status,
+                'submitted_at' => $this->currentRevision->submitted_at?->toISOString(),
+            ]),
         ];
     }
 }

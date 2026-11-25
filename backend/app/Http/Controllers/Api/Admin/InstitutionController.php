@@ -171,6 +171,8 @@ class InstitutionController extends Controller
             'institution_id' => $institution->id,
         ]);
 
-        return new ProposalResource($proposal->refresh());
+        return new ProposalResource(
+            $proposal->refresh()->load(['researcher', 'currentRevision'])
+        );
     }
 }

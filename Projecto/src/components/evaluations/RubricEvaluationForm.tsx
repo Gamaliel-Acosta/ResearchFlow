@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   INSTITUTIONAL_RUBRIC_V1,
+  RUBRIC_LEVEL_DESCRIPTORS,
   calculateCriterionScore,
   calculateRubricTotal,
   getSuggestedVerdict,
@@ -36,12 +37,14 @@ export default function RubricEvaluationForm({
   const criteria = rubric.criteria;
 
   // Respuestas por criterio (inicializadas con evaluación existente o vacías)
-  const [responses, setResponses] = useState<Record<string, { score: number; observations: string }>>(() => {
-    const map: Record<string, { score: number; observations: string }> = {};
+  const [responses, setResponses] = useState<
+    Record<string, { score: number | null; observations: string }>
+  >(() => {
+    const map: Record<string, { score: number | null; observations: string }> = {};
     for (const c of criteria) {
       const existing = initialEvaluation?.responses.find((r) => r.criterion_id === c.id);
       map[c.id] = {
-        score: existing !== undefined ? existing.score : 3, // Valor inicial neutro (Satisfactorio)
+        score: existing?.score ?? null,
         observations: existing?.observations || '',
       };
     }
@@ -68,18 +71,16 @@ export default function RubricEvaluationForm({
 
   // Cálculo ponderado en vivo
   const calculatedTotal = useMemo(() => {
-    const list: { criterion_id: string; score: number }[] = Object.entries(responses).map(
-      ([criterion_id, val]) => ({
-        criterion_id,
-        score: val.score,
-      }),
+    const list = Object.entries(responses).flatMap(([criterion_id, value]) =>
+      value.score === null ? [] : [{ criterion_id, score: value.score }],
     );
+    if (list.length !== criteria.length) return null;
     return calculateRubricTotal(list, criteria);
   }, [responses, criteria]);
 
   // Veredicto sugerido por fórmula institucional
   const suggestedVerdict = useMemo(() => {
-    return getSuggestedVerdict(calculatedTotal);
+    return calculatedTotal === null ? null : getSuggestedVerdict(calculatedTotal);
   }, [calculatedTotal]);
 
   // Si el usuario no ha modificado manualmente el veredicto en modo interactivo, actualizar al sugerido
@@ -107,11 +108,15 @@ export default function RubricEvaluationForm({
 
   // Convertir a formato del contrato
   const getResponsesPayload = (): EvaluationCriterionResponse[] => {
-    return Object.entries(responses).map(([criterion_id, val]) => ({
-      criterion_id,
-      score: val.score,
-      observations: val.observations.trim(),
-    }));
+    return Object.entries(responses).flatMap(([criterion_id, value]) =>
+      value.score === null
+        ? []
+        : [{
+            criterion_id,
+            score: value.score,
+            observations: value.observations.trim(),
+          }],
+    );
   };
 
   const handleSaveDraft = async () => {
@@ -121,6 +126,21 @@ export default function RubricEvaluationForm({
     setFormSuccess('');
 
     try {
+      for (const criterion of criteria) {
+        const response = responses[criterion.id];
+        if (
+          response?.score !== null &&
+          response?.score !== undefined &&
+          response.score <= 2 &&
+          !response.observations.trim()
+        ) {
+          setFormError(
+            `Las observaciones son obligatorias para el criterio "${criterion.name}" cuando la puntuación es ${response.score}.`,
+          );
+          return;
+        }
+      }
+
       const payload: EvaluationDraftPayload = {
         responses: getResponsesPayload(),
         verdict: selectedVerdict,
@@ -147,7 +167,7 @@ export default function RubricEvaluationForm({
     // 1. Validar que los 6 criterios estén respondidos
     for (const c of criteria) {
       const r = responses[c.id];
-      if (!r || r.score === undefined || r.score < 0 || r.score > 4) {
+      if (!r || r.score === null || r.score < 0 || r.score > 4) {
         setFormError(`El criterio "${c.name}" no tiene una puntuación válida asignada (0 a 4).`);
         return;
       }
@@ -159,6 +179,11 @@ export default function RubricEvaluationForm({
         );
         return;
       }
+    }
+
+    if (suggestedVerdict === null) {
+      setFormError('Completa todos los criterios para calcular el veredicto sugerido.');
+      return;
     }
 
     // 3. Justificación obligatoria si el veredicto difiere del sugerido
@@ -287,10 +312,15 @@ export default function RubricEvaluationForm({
         {/* Lista de los 6 Criterios Institucionales */}
         <div className="rubric-criteria-list">
           {criteria.map((c, index) => {
-            const currentResp = responses[c.id] || { score: 0, observations: '' };
+            const currentResp = responses[c.id] || { score: null, observations: '' };
             const weightNum = typeof c.weight === 'string' ? parseFloat(c.weight) : c.weight;
-            const weightedScore = calculateCriterionScore(currentResp.score, weightNum);
-            const isMandatoryObs = currentResp.score <= 2;
+            const weightedScore =
+              currentResp.score === null
+                ? null
+                : calculateCriterionScore(currentResp.score, weightNum);
+            const isMandatoryObs =
+              currentResp.score !== null && currentResp.score <= 2;
+            const levels = c.descriptors?.levels || RUBRIC_LEVEL_DESCRIPTORS;
 
             return (
               <div
@@ -333,33 +363,7 @@ export default function RubricEvaluationForm({
                     Puntuación del criterio (Escala institucional 0–4):
                   </label>
                   <div className="levels-grid">
-                    {[
-                      {
-                        score: 0,
-                        label: '0 · No presentado',
-                        desc: 'No existe información suficiente para evaluar.',
-                      },
-                      {
-                        score: 1,
-                        label: '1 · Deficiente',
-                        desc: 'Presenta problemas importantes y no satisface requisitos.',
-                      },
-                      {
-                        score: 2,
-                        label: '2 · Parcial',
-                        desc: 'Cumple algunos requisitos, pero necesita mejoras.',
-                      },
-                      {
-                        score: 3,
-                        label: '3 · Satisfactorio',
-                        desc: 'Cumple requisitos con observaciones menores.',
-                      },
-                      {
-                        score: 4,
-                        label: '4 · Excelente',
-                        desc: 'Cumple plenamente con fundamentación sólida.',
-                      },
-                    ].map((lvl) => {
+                    {levels.map((lvl) => {
                       const isSelected = currentResp.score === lvl.score;
                       return (
                         <button
@@ -371,8 +375,8 @@ export default function RubricEvaluationForm({
                         >
                           <div className="level-score-badge">{lvl.score}</div>
                           <div className="level-info">
-                            <strong>{lvl.label}</strong>
-                            <small>{lvl.desc}</small>
+                            <strong>{lvl.score} · {lvl.label}</strong>
+                            <small>{lvl.description}</small>
                           </div>
                         </button>
                       );
@@ -383,10 +387,10 @@ export default function RubricEvaluationForm({
                 {/* Ponderación calculada del criterio */}
                 <div className="criterion-score-calc-row">
                   <span>
-                    Fórmula: ({currentResp.score} / 4) × {weightNum}% =
+                    Fórmula: ({currentResp.score ?? '—'} / 4) × {weightNum}% =
                   </span>
                   <strong className="criterion-calculated-points">
-                    {weightedScore.toFixed(2)} pts
+                    {weightedScore === null ? '—' : `${weightedScore.toFixed(2)} pts`}
                   </strong>
                 </div>
 
@@ -422,7 +426,7 @@ export default function RubricEvaluationForm({
           <div className="summary-score-col">
             <span className="summary-label">Calificación Total Ponderada</span>
             <div className="summary-total-score">
-              {calculatedTotal.toFixed(2)}{' '}
+              {calculatedTotal === null ? '—' : calculatedTotal.toFixed(2)}{' '}
               <span className="max-score-sub">/ {rubric.maximum_score}</span>
             </div>
             <div className="summary-formula-legend">
@@ -433,11 +437,13 @@ export default function RubricEvaluationForm({
           <div className="summary-verdict-col">
             <div className="suggested-verdict-box">
               <span className="verdict-label">Veredicto sugerido por rúbrica:</span>
-              <span className={`verdict-pill ${suggestedVerdict}`}>
-                {getVerdictLabel(suggestedVerdict)}
+              <span className={`verdict-pill ${suggestedVerdict || 'pending'}`}>
+                {suggestedVerdict ? getVerdictLabel(suggestedVerdict) : 'Pendiente'}
               </span>
               <small className="verdict-rule-note">
-                {calculatedTotal >= 85
+                {calculatedTotal === null
+                  ? 'Selecciona puntuaciones para calcular la sugerencia'
+                  : calculatedTotal >= 85
                   ? '85.00 a 100.00 pts → Favorable'
                   : calculatedTotal >= 70
                   ? '70.00 a 84.99 pts → Requiere Ajustes'
@@ -465,7 +471,7 @@ export default function RubricEvaluationForm({
         </div>
 
         {/* Justificación obligatoria si difiere del veredicto sugerido */}
-        {selectedVerdict !== suggestedVerdict && (
+        {suggestedVerdict !== null && selectedVerdict !== suggestedVerdict && (
           <div className="verdict-divergence-card">
             <label>
               <strong>Justificación de discrepancia con la rúbrica *</strong>

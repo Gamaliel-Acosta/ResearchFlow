@@ -1,4 +1,3 @@
-import api from './api';
 import { isDemoModeEnabled } from '../config/demoMode';
 import type {
   ProjectMilestone,
@@ -107,6 +106,12 @@ const demoTasksFixture: ProjectTask[] = [
   },
 ];
 
+function projectsModuleUnavailable(): never {
+  throw new Error(
+    'El módulo de proyectos, membresías, tareas y evidencias aún no está implementado en el backend.',
+  );
+}
+
 export const projectService = {
   /**
    * Obtiene los proyectos autorizados para el usuario.
@@ -117,10 +122,7 @@ export const projectService = {
       return [...demoProjectsFixture];
     }
 
-    const response = await api.get<{ message?: string; projects: ResearchProject[] }>(
-      '/api/projects',
-    );
-    return response.data.projects;
+    return projectsModuleUnavailable();
   },
 
   /**
@@ -131,10 +133,8 @@ export const projectService = {
       return demoMilestonesFixture.filter((m) => m.projectId === projectId);
     }
 
-    const response = await api.get<{ message?: string; milestones: ProjectMilestone[] }>(
-      `/api/projects/${projectId}/milestones`,
-    );
-    return response.data.milestones;
+    void projectId;
+    return projectsModuleUnavailable();
   },
 
   /**
@@ -154,11 +154,9 @@ export const projectService = {
       return filtered;
     }
 
-    const response = await api.get<{ message?: string; tasks: ProjectTask[] }>(
-      '/api/tasks',
-      { params: { projectId, userEmail } },
-    );
-    return response.data.tasks;
+    void projectId;
+    void userEmail;
+    return projectsModuleUnavailable();
   },
 
   /**
@@ -173,11 +171,8 @@ export const projectService = {
       return { ...demoTasksFixture[index] };
     }
 
-    const response = await api.patch<{ message?: string; task: ProjectTask }>(
-      `/api/tasks/${taskId}/status`,
-      { status },
-    );
-    return response.data.task;
+    void status;
+    return projectsModuleUnavailable();
   },
 
   /**
@@ -210,19 +205,8 @@ export const projectService = {
       return { ...demoTasksFixture[index] };
     }
 
-    const formData = new FormData();
-    formData.append('file', data.file);
-    formData.append('description', data.description);
-    if (data.isConfidential) {
-      formData.append('is_confidential', 'true');
-    }
-
-    const response = await api.post<{ message?: string; task: ProjectTask }>(
-      `/api/tasks/${taskId}/evidence`,
-      formData,
-      { headers: { 'Content-Type': 'multipart/form-data' } },
-    );
-    return response.data.task;
+    void data;
+    return projectsModuleUnavailable();
   },
 
   /**
@@ -249,10 +233,8 @@ export const projectService = {
       return { ...demoTasksFixture[index] };
     }
 
-    const response = await api.post<{ message?: string; task: ProjectTask }>(
-      `/api/tasks/${taskId}/validate-evidence`,
-      { approved, feedback },
-    );
-    return response.data.task;
+    void approved;
+    void feedback;
+    return projectsModuleUnavailable();
   },
 };

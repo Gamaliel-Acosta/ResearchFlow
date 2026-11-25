@@ -4,7 +4,6 @@ import type {
   Proposal,
   ProposalCreatePayload,
   ProposalBackendResponse,
-  ProposalFeedbackResponse,
   ProposalListResponse,
   ProposalRevision,
   ProposalStatusResponse,
@@ -42,9 +41,9 @@ function mapBackendProposalToFrontend(p: ProposalBackendResponse | Proposal): Pr
     researchArea: category,
     metadata: meta,
     principalInvestigator: (p as Proposal).principalInvestigator || {
-      id: backendP.owner?.id || 'session-owner',
+      id: backendP.owner?.id || backendP.researcher_id || '',
       name: backendP.owner?.name || 'Investigador Principal',
-      email: backendP.owner?.email || 'investigador@universidad.edu.mx',
+      email: backendP.owner?.email || '',
     },
     collaborators:
       (p as Proposal).collaborators ||
@@ -66,7 +65,16 @@ function mapBackendProposalToFrontend(p: ProposalBackendResponse | Proposal): Pr
     status: backendP.status || 'draft',
     createdAt: backendP.created_at || (p as Proposal).createdAt || new Date().toISOString(),
     updatedAt: backendP.updated_at || (p as Proposal).updatedAt || new Date().toISOString(),
-    activeRevisionId: (p as Proposal).activeRevisionId || backendP.revisions?.[0]?.id || undefined,
+    activeRevisionId:
+      backendP.current_revision_id ||
+      backendP.current_revision?.id ||
+      (p as Proposal).activeRevisionId ||
+      backendP.revisions?.[0]?.id ||
+      undefined,
+    activeRevisionNumber:
+      backendP.current_revision?.revision_number ||
+      (p as Proposal).activeRevisionNumber ||
+      backendP.revisions?.[0]?.revision_number,
     revisions: backendP.revisions || (p as Proposal).revisions || [],
     evaluations: (p as Proposal).evaluations || [],
     coordinatorDecision: (p as Proposal).coordinatorDecision,
@@ -425,48 +433,4 @@ export const proposalService = {
     return response.data;
   },
 
-  /**
-   * 8. Consultar observaciones y retroalimentación (GET /api/proposals/{proposal}/feedback)
-   */
-  async getProposalFeedback(
-    proposalId: string | number,
-    revisionId?: string | number,
-  ): Promise<ProposalFeedbackResponse> {
-    const idStr = String(proposalId);
-    if (isDemoModeEnabled()) {
-      const p = demoProposalsFixture.find((item) => item.id === idStr);
-      return {
-        revision_id: p?.activeRevisionId || 'demo-rev',
-        feedback: (p?.feedbackNotes || []).map((note) => ({
-          author: note.author,
-          role: note.role,
-          date: note.date,
-          comments: note.comment,
-          decision: note.decision,
-        })),
-      };
-    }
-
-    const response = await api.get<ProposalFeedbackResponse>(
-      `/api/proposals/${idStr}/feedback`,
-      { params: revisionId ? { revision_id: String(revisionId) } : undefined },
-    );
-    return response.data;
-  },
-
-  /**
-   * Eliminar borrador (DELETE /api/proposals/{proposal})
-   */
-  async deleteProposal(id: string | number): Promise<void> {
-    const idStr = String(id);
-    if (isDemoModeEnabled()) {
-      const index = demoProposalsFixture.findIndex((p) => p.id === idStr);
-      if (index !== -1) {
-        demoProposalsFixture.splice(index, 1);
-      }
-      return;
-    }
-
-    await api.delete(`/api/proposals/${idStr}`);
-  },
 };

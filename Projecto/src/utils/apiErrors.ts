@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { API_BASE_URL } from '../services/api';
 
 export function getApiErrorMessage(
   err: unknown,
@@ -6,7 +7,7 @@ export function getApiErrorMessage(
 ): string {
   if (axios.isAxiosError(err)) {
     if (!err.response) {
-      return 'Error de conexión: No fue posible comunicarse con el backend (http://localhost:8000). La operación institucional NO fue procesada.';
+      return `Error de conexión: No fue posible comunicarse con el backend (${API_BASE_URL}). La operación institucional NO fue procesada.`;
     }
 
     const { status, data } = err.response;
@@ -16,7 +17,10 @@ export function getApiErrorMessage(
     }
 
     if (status === 403) {
-      return 'Acceso denegado (403): No cuentas con los permisos institucionales requeridos.';
+      return (
+        data?.message ||
+        'Acceso denegado (403): No cuentas con los permisos institucionales requeridos.'
+      );
     }
 
     if (status === 404) {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/useAuth';
 import { projectService } from '../services/projectService';
+import { isDemoModeEnabled } from '../config/demoMode';
 import {
   checkStudentConfidentialAccess,
   type ProjectMilestone,
@@ -23,6 +24,7 @@ export default function MilestoneDeliverables() {
   const isStudent = hasRole('student');
   const isResearcher = hasRole('researcher');
   const isCoordinator = hasRole('coordinator');
+  const isDemoMode = isDemoModeEnabled();
 
   const [projects, setProjects] = useState<ResearchProject[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
@@ -70,6 +72,11 @@ export default function MilestoneDeliverables() {
     let active = true;
 
     const initialize = async () => {
+      if (!isDemoMode) {
+        setLoading(false);
+        return;
+      }
+
       try {
         setLoading(true);
         setError('');
@@ -109,7 +116,7 @@ export default function MilestoneDeliverables() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isDemoMode]);
 
   const handleProjectChange = (projectId: string) => {
     setSelectedProjectId(projectId);
@@ -207,6 +214,28 @@ export default function MilestoneDeliverables() {
 
   const activeProject = projects.find((p) => p.id === selectedProjectId);
 
+  if (!isDemoMode) {
+    return (
+      <div className="deliverables-container">
+        <div className="deliverables-header">
+          <div>
+            <span className="eyebrow">MÓDULO PENDIENTE</span>
+            <h1>Proyectos, hitos y evidencias</h1>
+            <p className="proposals-subtitle">
+              El backend todavía no implementa proyectos, membresías, tareas ni evidencias.
+              BR-02 no está disponible ni puede validarse en esta versión.
+            </p>
+          </div>
+        </div>
+        <div role="status">
+          Esta pantalla no solicita ni muestra recursos simulados en modo real. El acceso
+          confidencial deberá implementarse y autorizarse en el servidor cuando existan esos
+          módulos.
+        </div>
+      </div>
+    );
+  }
+
   // Verificación de la Regla BR-02
   const studentAccess = isStudent && activeProject
     ? checkStudentConfidentialAccess(activeProject, user?.email)
@@ -224,6 +253,11 @@ export default function MilestoneDeliverables() {
               : 'Supervisión técnica, validación de evidencias y cronograma institucional.'}
           </p>
         </div>
+      </div>
+
+      <div role="status">
+        Modo demostración: los proyectos, tareas y evidencias siguientes son datos ficticios y no
+        representan autorización ni persistencia del backend.
       </div>
 
       {success && (

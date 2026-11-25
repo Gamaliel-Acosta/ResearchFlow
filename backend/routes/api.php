@@ -41,6 +41,7 @@ Route::middleware([
     Route::prefix('proposals/{proposal}/revisions/{revision}')
         ->middleware('role:coordinator')
         ->group(function () {
+            Route::get('/assignments', [EvaluationAssignmentController::class, 'indexForCoordinator']);
             Route::post('/assignments', [EvaluationAssignmentController::class, 'assign']);
             Route::get('/evaluations', [CoordinatorEvaluationController::class, 'evaluations']);
             Route::get('/decisions', [CoordinatorEvaluationController::class, 'decisions']);

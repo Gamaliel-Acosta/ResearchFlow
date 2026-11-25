@@ -6,6 +6,9 @@ import { type Proposal } from '../../types/proposals';
 import { getApiErrorMessage } from '../../utils/apiErrors';
 import './ResearcherFeedbackView.css';
 
+const FEEDBACK_PENDING_MESSAGE =
+  'La retroalimentación estará disponible después de la decisión del coordinador.';
+
 interface ResearcherFeedbackViewProps {
   proposal: Proposal;
 }
@@ -32,8 +35,16 @@ export default function ResearcherFeedbackView({ proposal }: ResearcherFeedbackV
       } catch (err: unknown) {
         if (!active) return;
 
-        // Si responde 403: la decisión institucional aún no se ha emitido o no está publicada
-        if (axios.isAxiosError(err) && err.response?.status === 403) {
+        const responseMessage =
+          axios.isAxiosError(err) && typeof err.response?.data?.message === 'string'
+            ? err.response.data.message
+            : '';
+
+        if (
+          axios.isAxiosError(err) &&
+          err.response?.status === 403 &&
+          responseMessage === FEEDBACK_PENDING_MESSAGE
+        ) {
           setIsPendingDecision(true);
         } else {
           setErrorMessage(
@@ -98,7 +109,7 @@ export default function ResearcherFeedbackView({ proposal }: ResearcherFeedbackV
     );
   }
 
-  const coordinatorDecision = feedback.coordinator_decision;
+  const coordinatorDecision = feedback.decision || feedback.coordinator_decision;
   const evaluationsList = feedback.evaluations || [];
 
   return (
@@ -175,7 +186,7 @@ export default function ResearcherFeedbackView({ proposal }: ResearcherFeedbackV
                     {ev.responses.map((r, rIdx) => (
                       <div key={rIdx} className="published-criterion-item">
                         <div className="criterion-mini-header">
-                          <strong>{r.criterion_name || `Criterio #${rIdx + 1}`}</strong>
+                          <strong>                          {r.criterion?.name || r.criterion_name || `Criterio #${rIdx + 1}`}</strong>
                           <span>Puntuación: {r.score} / 4</span>
                         </div>
                         {r.observations ? (

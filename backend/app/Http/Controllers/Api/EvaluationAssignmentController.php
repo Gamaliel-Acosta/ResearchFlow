@@ -14,6 +14,7 @@ use App\Models\EvaluationRubric;
 use App\Models\Proposal;
 use App\Models\ProposalRevision;
 use App\Models\ProposalRevisionEvaluator;
+use App\Services\CoordinatorScopeService;
 use App\Services\EvaluationAssignmentService;
 use App\Services\EvaluationScoringService;
 use Illuminate\Http\JsonResponse;
@@ -43,10 +44,29 @@ class EvaluationAssignmentController extends Controller
             ->setStatusCode(201);
     }
 
+    public function indexForCoordinator(
+        Proposal $proposal,
+        ProposalRevision $revision,
+        CoordinatorScopeService $scope
+    ): JsonResponse {
+        abort_unless($revision->proposal_id === $proposal->id, 404);
+        abort_unless($scope->allows(request()->user(), $proposal), 403);
+
+        $assignments = ProposalRevisionEvaluator::query()
+            ->with(['revision.proposal.researcher', 'evaluator'])
+            ->where('proposal_revision_id', $revision->id)
+            ->orderBy('assigned_at')
+            ->orderBy('id')
+            ->get();
+
+        return EvaluationAssignmentResource::collection($assignments)
+            ->response();
+    }
+
     public function index(Request $request): JsonResponse
     {
         $assignments = ProposalRevisionEvaluator::query()
-            ->with('revision.proposal')
+            ->with(['revision.proposal.researcher', 'evaluator'])
             ->where('evaluator_id', $request->user()->id)
             ->orderByDesc('assigned_at')
             ->paginate(25);
@@ -62,7 +82,7 @@ class EvaluationAssignmentController extends Controller
         $assignment = $this->evaluatorAssignment($request, $assignment);
 
         return new EvaluationAssignmentResource(
-            $assignment->load('revision.proposal')
+            $assignment->load(['revision.proposal.researcher', 'evaluator'])
         );
     }
 
@@ -284,7 +304,7 @@ class EvaluationAssignmentController extends Controller
 
         return response()->json([
             'data' => new EvaluationAssignmentResource(
-                $assignment->load('revision.proposal')
+                $assignment->load(['revision.proposal.researcher', 'evaluator'])
             ),
         ]);
     }

@@ -23,7 +23,9 @@ class ProposalController extends Controller
     ): JsonResponse {
         Gate::authorize('viewAny', Proposal::class);
 
-        $query = Proposal::query()->latest();
+        $query = Proposal::query()
+            ->with(['researcher', 'currentRevision'])
+            ->latest();
 
         $user = $request->user();
         $query->where(function ($visibility) use ($user, $coordinatorScope) {
@@ -100,7 +102,7 @@ class ProposalController extends Controller
 
             $proposal->update(['current_revision_id' => $revision->id]);
 
-            return $proposal->refresh();
+            return $proposal->refresh()->load(['researcher', 'currentRevision']);
         });
 
         return (new ProposalResource($proposal))
@@ -112,7 +114,7 @@ class ProposalController extends Controller
     {
         Gate::authorize('view', $proposal);
 
-        return new ProposalResource($proposal);
+        return new ProposalResource($proposal->loadMissing(['researcher', 'currentRevision']));
     }
 
     public function update(
@@ -159,7 +161,7 @@ class ProposalController extends Controller
                 }
             }
 
-            return $proposal->refresh();
+            return $proposal->refresh()->load(['researcher', 'currentRevision']);
         });
 
         return new ProposalResource($proposal);

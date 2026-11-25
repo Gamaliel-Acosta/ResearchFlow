@@ -63,7 +63,6 @@ class ProposalRevisionController extends Controller
             }
 
             $revisionNumber = (int) $proposal->revisions()
-                ->lockForUpdate()
                 ->max('revision_number') + 1;
 
             $revision = ProposalRevision::create([
@@ -218,7 +217,6 @@ class ProposalRevisionController extends Controller
             }
 
             $revisionNumber = (int) $proposal->revisions()
-                ->lockForUpdate()
                 ->max('revision_number') + 1;
 
             $correction = ProposalRevision::create([

@@ -183,6 +183,34 @@ class EvaluationModuleTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_coordinator_can_list_assignments_only_for_proposals_in_its_institutional_scope(): void
+    {
+        [, $coordinator, $institution] = $this->createCoordinatorScope();
+        $researcher = $this->createUser(['researcher']);
+        $evaluator = $this->createUser(['evaluator']);
+        $proposal = $this->createSubmittedProposal($researcher, $institution);
+        $revision = $proposal->currentRevision;
+        $assignment = $this->createAssignment($revision, $evaluator, $coordinator);
+
+        $this->authenticatedRequest($coordinator)
+            ->getJson("/api/proposals/{$proposal->id}/revisions/{$revision->id}/assignments")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $assignment->id)
+            ->assertJsonPath('data.0.evaluator_id', $evaluator->id)
+            ->assertJsonPath('data.0.evaluator_name', $evaluator->name)
+            ->assertJsonPath('data.0.proposal.owner.name', $researcher->name);
+
+        $otherCoordinator = $this->createUser(['coordinator']);
+        $this->authenticatedRequest($otherCoordinator)
+            ->getJson("/api/proposals/{$proposal->id}/revisions/{$revision->id}/assignments")
+            ->assertForbidden();
+
+        $this->authenticatedRequest($evaluator)
+            ->getJson("/api/proposals/{$proposal->id}/revisions/{$revision->id}/assignments")
+            ->assertForbidden();
+    }
+
     public function test_evaluator_can_only_view_their_own_assignments(): void
     {
         [, $coordinator, $institution] = $this->createCoordinatorScope();
@@ -680,6 +708,45 @@ class EvaluationModuleTest extends TestCase
             app(ProposalActivationReadinessService::class)
                 ->isReady($proposal->refresh())
         );
+    }
+
+    public function test_br01_requires_submitted_favorable_evaluations_from_different_assignments(): void
+    {
+        [, $coordinator, $institution] = $this->createCoordinatorScope();
+        $researcher = $this->createUser(['researcher']);
+        $evaluatorOne = $this->createUser(['evaluator']);
+        $evaluatorTwo = $this->createUser(['evaluator']);
+        $proposal = $this->createSubmittedProposal($researcher, $institution);
+        $revision = $proposal->currentRevision;
+
+        $this->createSubmittedEvaluation(
+            $this->createAssignment($revision, $evaluatorOne, $coordinator),
+            'favorable'
+        );
+        $evaluationTwo = $this->createSubmittedEvaluation(
+            $this->createAssignment($revision, $evaluatorTwo, $coordinator),
+            'requires_changes'
+        );
+        CoordinatorDecision::create([
+            'proposal_id' => $proposal->id,
+            'revision_id' => $revision->id,
+            'coordinator_id' => $coordinator->id,
+            'decision_number' => 1,
+            'decision' => 'favorable',
+            'decided_at' => now(),
+        ]);
+
+        $readiness = app(ProposalActivationReadinessService::class);
+        $this->assertFalse($readiness->isReady($proposal));
+
+        $evaluationTwo->update([
+            'status' => Evaluation::STATUS_DRAFT,
+            'verdict' => 'favorable',
+        ]);
+        $this->assertFalse($readiness->isReady($proposal));
+
+        $evaluationTwo->update(['status' => Evaluation::STATUS_SUBMITTED]);
+        $this->assertTrue($readiness->isReady($proposal->refresh()));
     }
 
     private function createUser(array $roles, bool $active = true): User

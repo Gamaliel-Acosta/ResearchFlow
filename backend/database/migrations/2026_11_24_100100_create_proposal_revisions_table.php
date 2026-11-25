@@ -25,13 +25,15 @@ return new class extends Migration
                 ->references('id')
                 ->on('proposals')
                 ->cascadeOnDelete();
+            $table->unique(['proposal_id', 'revision_number']);
+            $table->index(['proposal_id', 'status']);
+        });
+
+        Schema::table('proposal_revisions', function (Blueprint $table) {
             $table->foreign('parent_revision_id')
                 ->references('id')
                 ->on('proposal_revisions')
                 ->restrictOnDelete();
-
-            $table->unique(['proposal_id', 'revision_number']);
-            $table->index(['proposal_id', 'status']);
         });
 
         Schema::table('proposals', function (Blueprint $table) {

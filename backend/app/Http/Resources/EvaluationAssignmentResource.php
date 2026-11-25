@@ -21,6 +21,8 @@ class EvaluationAssignmentResource extends JsonResource
             'revision_id' => $this->proposal_revision_id,
             'revision_number' => $this->revision?->revision_number,
             'status' => $this->status,
+            'evaluator_id' => $this->evaluator_id,
+            'evaluator_name' => $this->whenLoaded('evaluator', fn () => $this->evaluator->name),
             'assigned_at' => $this->assigned_at?->toISOString(),
             'completed_at' => $this->completed_at?->toISOString(),
             'cancelled_at' => $this->cancelled_at?->toISOString(),
@@ -28,6 +30,14 @@ class EvaluationAssignmentResource extends JsonResource
             'proposal' => $this->when($revisionIsVisible, fn () => [
                 'id' => $this->revision->proposal->id,
                 'institution_id' => $this->revision->proposal->institution_id,
+                'owner' => $this->when(
+                    $this->revision->proposal->relationLoaded('researcher'),
+                    fn () => [
+                        'id' => $this->revision->proposal->researcher->id,
+                        'name' => $this->revision->proposal->researcher->name,
+                        'email' => $this->revision->proposal->researcher->email,
+                    ]
+                ),
             ]),
             'revision' => $this->when($revisionIsVisible, fn () => [
                 'id' => $this->revision->id,

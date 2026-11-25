@@ -6,7 +6,7 @@ import {
   type Evaluation,
   type EvaluationAssignment,
 } from '../../types/evaluations';
-import { type Proposal, validateBR01Activation } from '../../types/proposals';
+import { type Proposal } from '../../types/proposals';
 import { getApiErrorMessage } from '../../utils/apiErrors';
 import './CoordinatorEvaluationViewer.css';
 
@@ -19,15 +19,16 @@ export default function CoordinatorEvaluationViewer({
   proposals,
   onRefresh,
 }: CoordinatorEvaluationViewerProps) {
-  const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(
-    proposals[0] || null,
-  );
+  const [selectedProposalId, setSelectedProposalId] = useState(proposals[0]?.id || '');
+  const selectedProposal =
+    proposals.find((proposal) => proposal.id === selectedProposalId) || proposals[0] || null;
 
   // Evaluaciones y decisiones de la propuesta seleccionada
   const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
   const [decisions, setDecisions] = useState<CoordinatorDecision[]>([]);
   const [assignments, setAssignments] = useState<EvaluationAssignment[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [detailsLoaded, setDetailsLoaded] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
   );
@@ -48,9 +49,6 @@ export default function CoordinatorEvaluationViewer({
   const [decisionObservations, setDecisionObservations] = useState('');
   const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
 
-  // Modal para Activar Proyecto
-  const [isActivating, setIsActivating] = useState(false);
-
   // Cargar evaluaciones, asignaciones y decisiones de la propuesta seleccionada
   useEffect(() => {
     if (!selectedProposal) return;
@@ -59,32 +57,66 @@ export default function CoordinatorEvaluationViewer({
     const loadProposalDetails = async () => {
       setLoadingData(true);
       setStatusMessage(null);
-      const revisionId = selectedProposal.activeRevisionId || 'latest';
+      setEvaluations([]);
+      setDecisions([]);
+      setAssignments([]);
+      setDetailsLoaded(false);
+      const revisionId = selectedProposal.activeRevisionId;
+      if (!revisionId) {
+        setStatusMessage({
+          type: 'error',
+          text: 'La propuesta no incluye el identificador de su revisión vigente.',
+        });
+        setLoadingData(false);
+        return;
+      }
 
       try {
         const [evalsRes, decisionsRes, asgsRes] = await Promise.allSettled([
           evaluationService.getRevisionEvaluations(selectedProposal.id, revisionId),
           evaluationService.getCoordinatorDecisions(selectedProposal.id, revisionId),
-          evaluationService.getEvaluatorAssignments(),
+          evaluationService.getRevisionAssignments(selectedProposal.id, revisionId),
         ]);
 
         if (active) {
+          const errors: string[] = [];
           if (evalsRes.status === 'fulfilled') {
             setEvaluations(evalsRes.value);
           } else {
-            setEvaluations([]);
+            errors.push(
+              getApiErrorMessage(
+                evalsRes.reason,
+                'No fue posible consultar las evaluaciones de esta revisión.',
+              ),
+            );
           }
 
           if (decisionsRes.status === 'fulfilled') {
             setDecisions(decisionsRes.value);
           } else {
-            setDecisions([]);
+            errors.push(
+              getApiErrorMessage(
+                decisionsRes.reason,
+                'No fue posible consultar el historial de decisiones.',
+              ),
+            );
           }
 
           if (asgsRes.status === 'fulfilled') {
             setAssignments(asgsRes.value);
           } else {
-            setAssignments([]);
+            errors.push(
+              getApiErrorMessage(
+                asgsRes.reason,
+                'No fue posible consultar las asignaciones de esta revisión.',
+              ),
+            );
+          }
+
+          if (errors.length > 0) {
+            setStatusMessage({ type: 'error', text: errors.join(' ') });
+          } else {
+            setDetailsLoaded(true);
           }
         }
       } catch (err) {
@@ -106,11 +138,11 @@ export default function CoordinatorEvaluationViewer({
     };
   }, [selectedProposal]);
 
-  const activeRevisionId = selectedProposal?.activeRevisionId || 'latest';
+  const activeRevisionId = selectedProposal?.activeRevisionId || '';
 
   // Manejador: Asignar Evaluadores
   const handleAssignEvaluators = async () => {
-    if (!selectedProposal) return;
+    if (!selectedProposal || !activeRevisionId) return;
 
     // Procesar lista de evaluadores (separados por coma o salto de línea)
     const list = assignEvaluatorIds
@@ -122,7 +154,7 @@ export default function CoordinatorEvaluationViewer({
     const distinctSet = new Set(list);
     if (distinctSet.size < 2) {
       alert(
-        'Requisito institucional de coordinación:\nDebes asignar al menos dos evaluadores distintos (ej. eval-01, eval-02).',
+        'Debes asignar al menos dos evaluadores distintos usando sus UUID.',
       );
       return;
     }
@@ -187,7 +219,7 @@ export default function CoordinatorEvaluationViewer({
 
   // Manejador: Emitir Decisión Institucional
   const handleRecordDecision = async () => {
-    if (!selectedProposal) return;
+    if (!selectedProposal || !activeRevisionId) return;
     if (!decisionObservations.trim()) {
       alert('Debes ingresar la justificación formal y observaciones de la decisión.');
       return;
@@ -232,52 +264,17 @@ export default function CoordinatorEvaluationViewer({
     }
   };
 
-  // Manejador: Activar Proyecto conforme a BR-01
-  const handleActivateProject = async () => {
-    if (!selectedProposal) return;
-
-    const br01 = validateBR01Activation(selectedProposal);
-    if (!br01.isEligible) {
-      alert(`No es posible activar el proyecto (Regla BR-01):\n\n${br01.reasons.join('\n')}`);
-      return;
-    }
-
-    const confirmAct = window.confirm(
-      `¿Confirmas la activación institucional del proyecto para la propuesta "${selectedProposal.title}" conforme a la regla BR-01?`,
-    );
-    if (!confirmAct) return;
-
-    setIsActivating(true);
-    setStatusMessage(null);
-
-    try {
-      const res = await evaluationService.activateProject(selectedProposal.id);
-      setStatusMessage({
-        type: 'success',
-        text: `Proyecto institucional activado en el servidor: ${res.message}`,
-      });
-      onRefresh();
-    } catch (err) {
-      setStatusMessage({
-        type: 'error',
-        text: getApiErrorMessage(
-          err,
-          'El backend rechazó la activación del proyecto o no se encuentra disponible.',
-        ),
-      });
-    } finally {
-      setIsActivating(false);
-    }
-  };
-
-  // Validación de Regla Institucional BR-01
-  const br01Check = selectedProposal ? validateBR01Activation(selectedProposal) : null;
   const distinctFavorableEvaluators = new Set(
     evaluations
-      .filter((e) => e.verdict === 'favorable')
-      .map((e) => e.evaluator?.id || e.id),
+      .filter((evaluation) => evaluation.status === 'submitted' && evaluation.verdict === 'favorable')
+      .map((evaluation) => evaluation.evaluator_id)
+      .filter((evaluatorId): evaluatorId is string => Boolean(evaluatorId)),
   );
   const latestDecision = decisions[decisions.length - 1];
+  const br01Ready =
+    Boolean(activeRevisionId) &&
+    distinctFavorableEvaluators.size >= 2 &&
+    latestDecision?.decision === 'favorable';
 
   return (
     <div className="coordinator-viewer-container">
@@ -301,7 +298,7 @@ export default function CoordinatorEvaluationViewer({
             value={selectedProposal?.id || ''}
             onChange={(e) => {
               const found = proposals.find((p) => p.id === e.target.value);
-              setSelectedProposal(found || null);
+              setSelectedProposalId(found?.id || '');
             }}
           >
             {proposals.map((p) => (
@@ -352,22 +349,15 @@ export default function CoordinatorEvaluationViewer({
                 <strong>{selectedProposal.researchArea || selectedProposal.category}</strong>
               </div>
               <div>
-                <span className="detail-label">Presupuesto y Duración:</span>
-                <strong>${selectedProposal.budget?.toLocaleString('es-MX')} MXN</strong> (
-                {selectedProposal.durationMonths} meses)
-              </div>
-              <div>
                 <span className="detail-label">Revisión Vigente:</span>
-                <strong>Revisión #{activeRevisionId}</strong>
+                <strong>Revisión #{selectedProposal.activeRevisionNumber || 'vigente'}</strong>
               </div>
             </div>
           </div>
 
           {/* Panel de Validación de la Regla Institucional BR-01 */}
           <div
-            className={`br01-validation-card ${
-              br01Check?.isEligible ? 'eligible' : 'ineligible'
-            }`}
+            className={`br01-validation-card ${br01Ready ? 'eligible' : 'ineligible'}`}
           >
             <div className="br01-header">
               <div className="br01-title-group">
@@ -375,11 +365,13 @@ export default function CoordinatorEvaluationViewer({
                 <h4>Condiciones de Activación del Proyecto</h4>
               </div>
               <span
-                className={`br01-status-badge ${
-                  br01Check?.isEligible ? 'success' : 'pending'
-                }`}
+                className={`br01-status-badge ${br01Ready ? 'success' : 'pending'}`}
               >
-                {br01Check?.isEligible ? '✓ Cumple Requisitos BR-01' : '⏳ Pendiente de Requisitos'}
+                {!detailsLoaded
+                  ? 'Información de BR-01 no disponible'
+                  : br01Ready
+                    ? '✓ Cumple Requisitos BR-01'
+                    : '⏳ Pendiente de Requisitos'}
               </span>
             </div>
 
@@ -425,21 +417,24 @@ export default function CoordinatorEvaluationViewer({
             </div>
 
             <div className="br01-action-row">
-              <button
-                type="button"
-                className="btn-activate-project"
-                disabled={!br01Check?.isEligible || isActivating}
-                onClick={() => void handleActivateProject()}
-              >
-                {isActivating ? 'Activando proyecto en backend...' : 'Activar Proyecto Institucional'}
-              </button>
+              <p role="status">
+                {!detailsLoaded
+                  ? 'No se pudo determinar el estado de BR-01. Revisa los errores de acceso o conexión.'
+                  : br01Ready
+                    ? 'Según los datos recibidos, cumple BR-01. La activación queda pendiente de la implementación del módulo de proyectos.'
+                    : 'Según los datos recibidos, todavía no cumple todas las condiciones de BR-01.'}
+                {' '}Este estado es informativo y no activa ni crea un proyecto.
+              </p>
             </div>
           </div>
 
           {/* Asignaciones de Evaluadores */}
           <div className="evaluations-comparison-section">
             <div className="section-header">
-              <h4>Asignaciones de Evaluadores para la Revisión #{activeRevisionId}</h4>
+              <h4>
+                Asignaciones de Evaluadores para la Revisión #
+                {selectedProposal.activeRevisionNumber || 'vigente'}
+              </h4>
               <small className="section-note">
                 Control de asignaciones en curso y cancelaciones institucionales.
               </small>
@@ -501,7 +496,10 @@ export default function CoordinatorEvaluationViewer({
           {/* Comparativa de Evaluaciones Enviadas */}
           <div className="evaluations-comparison-section">
             <div className="section-header">
-              <h4>Evaluaciones Técnicas Recibidas para la Revisión #{activeRevisionId}</h4>
+              <h4>
+                Evaluaciones Técnicas Recibidas para la Revisión #
+                {selectedProposal.activeRevisionNumber || 'vigente'}
+              </h4>
               <small className="section-note">
                 Solo se exponen evaluaciones enviadas por evaluadores autorizados.
               </small>
@@ -520,9 +518,9 @@ export default function CoordinatorEvaluationViewer({
                   <div key={ev.id || idx} className="evaluator-card">
                     <div className="evaluator-card-header">
                       <div>
-                        <strong>{ev.evaluator?.name || `Evaluador Asignado ${idx + 1}`}</strong>
+                        <strong>{ev.evaluator_id || `Evaluador Asignado ${idx + 1}`}</strong>
                         <div className="evaluator-email">
-                          {ev.evaluator?.email || 'Identidad autorizada para coordinador'}
+                          Identidad visible únicamente al coordinador autorizado
                         </div>
                       </div>
                       <span className={`verdict-pill ${ev.verdict}`}>
@@ -601,7 +599,7 @@ export default function CoordinatorEvaluationViewer({
                       <div className="decision-meta">
                         <strong>{dec.coordinator_name || 'Coordinador Institucional'}</strong>
                         <span>
-                          {new Date(dec.created_at).toLocaleDateString('es-MX', {
+                          {new Date(dec.decided_at || dec.created_at || '').toLocaleDateString('es-MX', {
                             year: 'numeric',
                             month: 'short',
                             day: 'numeric',
@@ -636,7 +634,7 @@ export default function CoordinatorEvaluationViewer({
             </div>
             <div className="modal-body-content">
               <p className="modal-instruction">
-                Especifica los identificadores (UUIDs o correos) de los evaluadores que revisarán la
+                Especifica los UUIDs de los evaluadores que revisarán la
                 propuesta <strong>{selectedProposal.code}</strong> en la revisión #{activeRevisionId}.
               </p>
               <div className="form-group-custom">
@@ -645,7 +643,7 @@ export default function CoordinatorEvaluationViewer({
                 </label>
                 <textarea
                   rows={4}
-                  placeholder="ej. eval-01, eval-02 o evaluador1@universidad.edu.mx, evaluador2@universidad.edu.mx"
+                  placeholder="UUID de evaluador 1, UUID de evaluador 2"
                   value={assignEvaluatorIds}
                   onChange={(e) => setAssignEvaluatorIds(e.target.value)}
                 />

@@ -95,7 +95,6 @@ class CoordinatorEvaluationController extends Controller
             $decisionNumber = (int) CoordinatorDecision::query()
                 ->where('proposal_id', $lockedProposal->id)
                 ->where('revision_id', $lockedRevision->id)
-                ->lockForUpdate()
                 ->max('decision_number') + 1;
 
             return CoordinatorDecision::create([
