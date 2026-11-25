@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ProposalRevision extends Model
 {
@@ -53,7 +54,28 @@ class ProposalRevision extends Model
             'proposal_revision_evaluators',
             'proposal_revision_id',
             'evaluator_id'
+        )->withPivot([
+            'id',
+            'status',
+            'assigned_by',
+            'assigned_at',
+            'completed_at',
+            'cancelled_by',
+            'cancelled_at',
+        ])->wherePivotIn('status', ['assigned', 'completed']);
+    }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(
+            ProposalRevisionEvaluator::class,
+            'proposal_revision_id'
         );
+    }
+
+    public function coordinatorDecisions(): HasMany
+    {
+        return $this->hasMany(CoordinatorDecision::class, 'revision_id');
     }
 
     public function isSubmitted(): bool

@@ -19,6 +19,7 @@ class ProposalResource extends JsonResource
             'submitted_at' => $this->submitted_at?->toISOString(),
             'current_revision_id' => $this->current_revision_id,
             'researcher_id' => $this->researcher_id,
+            'institution_id' => $this->institution_id,
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
         ];

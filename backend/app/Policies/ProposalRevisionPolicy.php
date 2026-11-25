@@ -4,9 +4,14 @@ namespace App\Policies;
 
 use App\Models\ProposalRevision;
 use App\Models\User;
+use App\Services\CoordinatorScopeService;
 
 class ProposalRevisionPolicy
 {
+    public function __construct(
+        private readonly CoordinatorScopeService $coordinatorScope
+    ) {}
+
     public function view(User $user, ProposalRevision $revision): bool
     {
         if (
@@ -14,6 +19,12 @@ class ProposalRevisionPolicy
             && $user->hasRole('researcher')
         ) {
             return true;
+        }
+
+        if ($user->hasRole('coordinator')) {
+            if ($this->coordinatorScope->allows($user, $revision->proposal)) {
+                return true;
+            }
         }
 
         if (! $user->hasRole('evaluator')) {

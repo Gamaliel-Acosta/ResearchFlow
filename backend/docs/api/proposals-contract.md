@@ -19,6 +19,7 @@ Este documento define el contrato del módulo de propuestas y revisiones impleme
   - `404 Not Found`: recurso inexistente o no visible para el usuario.
 - Los UUID de propietario, roles y evaluadores no deben ser aceptados como permisos implícitos.
 - Las operaciones que cambien estado deben usar transacciones y validaciones por recurso.
+- La propuesta puede tener `institution_id` nulo. Los coordinadores solo pueden verla si la institución está activa y tienen una asignación institucional activa; las propuestas sin institución quedan fuera de ese ámbito.
 
 ## 1. Listar propuestas
 
@@ -50,6 +51,7 @@ Este documento define el contrato del módulo de propuestas y revisiones impleme
 - **Respuesta `200`:** datos autorizados de la propuesta y documentos visibles.
 - **Errores:** `401`, `403`, `404`.
 - **Restricciones:** aplicar propiedad, asignación, membresía, ámbito institucional y clasificación documental.
+- En la etapa actual, el acceso implementado se limita al investigador propietario, evaluador asignado a la revisión vigente y coordinador con ámbito institucional activo. No hay acceso académico automático para `admin` o `student`.
 
 ## 3. Crear propuesta
 
@@ -178,7 +180,7 @@ Las revisiones representan instancias enviadas e evaluables. Una revisión envia
 
 ## Dependencias futuras
 
-Una implementación posterior deberá incorporar modelos de propuestas y revisiones, estados y transiciones auditables, documentos con clasificación, membresías, asignaciones de evaluadores, rúbricas, evaluaciones y decisiones institucionales.
+La implementación actual ya incluye propuestas, revisiones y estados. Una etapa posterior deberá incorporar documentos con clasificación, membresías y evidencias confidenciales; las evaluaciones, asignaciones y decisiones institucionales están descritas en `evaluations-contract.md`.
 
 ## Ambigüedades pendientes
 

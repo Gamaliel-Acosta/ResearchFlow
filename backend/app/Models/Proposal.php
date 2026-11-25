@@ -19,6 +19,7 @@ class Proposal extends Model
 
     protected $fillable = [
         'researcher_id',
+        'institution_id',
         'current_revision_id',
         'title',
         'description',
@@ -41,6 +42,11 @@ class Proposal extends Model
         return $this->belongsTo(User::class, 'researcher_id');
     }
 
+    public function institution(): BelongsTo
+    {
+        return $this->belongsTo(Institution::class);
+    }
+
     public function revisions(): HasMany
     {
         return $this->hasMany(ProposalRevision::class)
@@ -50,6 +56,11 @@ class Proposal extends Model
     public function currentRevision(): BelongsTo
     {
         return $this->belongsTo(ProposalRevision::class, 'current_revision_id');
+    }
+
+    public function coordinatorDecisions(): HasMany
+    {
+        return $this->hasMany(CoordinatorDecision::class);
     }
 
     public function isDraft(): bool

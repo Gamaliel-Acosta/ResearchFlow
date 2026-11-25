@@ -78,6 +78,37 @@ class User extends Authenticatable
         );
     }
 
+    public function coordinatorInstitutionAssignments(): HasMany
+    {
+        return $this->hasMany(CoordinatorInstitution::class, 'coordinator_id');
+    }
+
+    public function coordinatedInstitutions(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            Institution::class,
+            'coordinator_institutions',
+            'coordinator_id',
+            'institution_id'
+        )->withPivot([
+            'id',
+            'assigned_by',
+            'assigned_at',
+            'revoked_by',
+            'revoked_at',
+        ])->wherePivotNull('revoked_at');
+    }
+
+    public function evaluationAssignments(): HasMany
+    {
+        return $this->hasMany(ProposalRevisionEvaluator::class, 'evaluator_id');
+    }
+
+    public function coordinatorDecisions(): HasMany
+    {
+        return $this->hasMany(CoordinatorDecision::class, 'coordinator_id');
+    }
+
     /**
      * Check whether the user has a specific role.
      */
