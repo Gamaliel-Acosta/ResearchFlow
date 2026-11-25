@@ -4,9 +4,9 @@ Este documento define el contrato del módulo de propuestas y revisiones impleme
 
 ## Estado de implementación
 
-- Implementados: listado, consulta, creación, edición de borradores, estado, historial de revisiones, envío, revisión individual y corrección mediante nueva revisión.
-- Pendiente: documentos de revisión, observaciones/retroalimentación liberadas, ámbito institucional de coordinadores y asignación administrativa de evaluadores.
-- No implementado: activación de proyectos, rúbricas, evaluaciones institucionales, miembros de proyectos y evidencias confidenciales.
+- Implementados: listado y consulta por alcance, creación y edición de borradores, estado, historial de revisiones, envío, corrección mediante nueva revisión, evaluaciones y decisiones institucionales. El contrato de evaluación está en `evaluations-contract.md`.
+- Pendiente: gestión de documentos de revisión y una interfaz administrativa para asociar propuestas con instituciones.
+- No implementado: activación de proyectos, proyectos, membresías, tareas y evidencias confidenciales.
 
 ## Convenciones generales
 
@@ -25,7 +25,7 @@ Este documento define el contrato del módulo de propuestas y revisiones impleme
 
 - **Método:** `GET`
 - **Ruta:** `/api/proposals`
-- **Roles:** `researcher`, `student`, `coordinator`, `evaluator`, `admin` según alcance
+- **Roles:** `researcher`, `evaluator`, `coordinator` según alcance
 - **Solicitud:** parámetros opcionales de paginación, estado y búsqueda.
 - **Respuesta `200`:**
 
@@ -37,21 +37,20 @@ Este documento define el contrato del módulo de propuestas y revisiones impleme
 ```
 
 - **Restricciones:**
-  - `researcher` solo ve propuestas propias o aquellas en las que tenga participación autorizada.
-  - `student` solo obtiene propuestas/proyectos vinculados a membresías activas.
+  - `researcher` solo ve propuestas propias.
   - `evaluator` solo consulta propuestas asociadas a revisiones asignadas.
   - `coordinator` solo accede dentro de su ámbito institucional.
-  - `admin` puede listar usuarios, pero no obtiene por ello acceso administrativo a propuestas confidenciales.
+  - `student` y `admin` no obtienen acceso a propuestas por su rol actual.
 
 ## 2. Consultar propuesta
 
 - **Método:** `GET`
 - **Ruta:** `/api/proposals/{proposal}`
-- **Roles:** investigadores propietarios, miembros activos, evaluadores asignados y coordinadores autorizados
+- **Roles:** investigador propietario, evaluador asignado a la revisión vigente y coordinador autorizado
 - **Respuesta `200`:** datos autorizados de la propuesta y documentos visibles.
 - **Errores:** `401`, `403`, `404`.
 - **Restricciones:** aplicar propiedad, asignación, membresía, ámbito institucional y clasificación documental.
-- En la etapa actual, el acceso implementado se limita al investigador propietario, evaluador asignado a la revisión vigente y coordinador con ámbito institucional activo. No hay acceso académico automático para `admin` o `student`.
+- En la etapa actual, el acceso implementado se limita al investigador propietario, evaluador asignado a la revisión vigente y coordinador con ámbito institucional activo. No hay acceso académico para `admin` o `student`, ya que todavía no existe el módulo de membresías/proyectos.
 
 ## 3. Crear propuesta
 
@@ -144,7 +143,7 @@ Las revisiones representan instancias enviadas e evaluables. Una revisión envia
 
 - **Método:** `GET`
 - **Ruta:** `/api/proposals/{proposal}/status`
-- **Roles:** propietario, miembros activos autorizados, coordinador autorizado y evaluador asignado
+- **Roles:** propietario, coordinador autorizado y evaluador asignado
 - **Respuesta `200`:**
 
 ```json
@@ -162,29 +161,34 @@ Las revisiones representan instancias enviadas e evaluables. Una revisión envia
 
 - **Método:** `GET`
 - **Ruta:** `/api/proposals/{proposal}/feedback`
-- **Roles:** `researcher` propietario y `coordinator` autorizado
-- **Solicitud:** opcionalmente filtrar por revisión.
+- **Rol:** `researcher` propietario.
+- Antes de una decisión institucional de la revisión vigente, responde `403` con el mensaje `La retroalimentación estará disponible después de la decisión del coordinador.`. Otros errores `403` representan falta de autorización y no deben tratarse como feedback pendiente.
 - **Respuesta `200`:**
 
 ```json
 {
-  "revision_id": "uuid",
-  "feedback": []
+  "data": {
+    "proposal_id": "uuid",
+    "revision_id": "uuid",
+    "decision": {},
+    "evaluations": []
+  }
 }
 ```
 
 - **Restricciones:**
   - `evaluator` solo consulta su propia evaluación en la revisión asignada.
   - No exponer evaluaciones ajenas ni evaluaciones de revisiones no autorizadas.
-  - El propietario solo debe ver retroalimentación liberada institucionalmente.
+  - El propietario solo ve evaluaciones enviadas de la revisión vigente después de que exista una decisión del coordinador.
+  - No se incluye identidad del evaluador, incluso cuando el investigador tenga también rol `coordinator`.
 
 ## Dependencias futuras
 
-La implementación actual ya incluye propuestas, revisiones y estados. Una etapa posterior deberá incorporar documentos con clasificación, membresías y evidencias confidenciales; las evaluaciones, asignaciones y decisiones institucionales están descritas en `evaluations-contract.md`.
+Una etapa posterior deberá incorporar documentos con clasificación, proyectos, membresías y evidencias confidenciales. Las evaluaciones, asignaciones y decisiones institucionales ya están implementadas y se describen en `evaluations-contract.md`.
 
-## Ambigüedades pendientes
+## Limitaciones pendientes
 
-- El repositorio no define una entidad ni un campo para el ámbito institucional de coordinadores. Por seguridad, los coordinadores no reciben acceso académico hasta que exista una regla verificable de ámbito.
-- El repositorio no define una estructura de liberación de observaciones o retroalimentación. El endpoint de feedback no se implementó.
-- La asignación de evaluadores usa la relación persistida `proposal_revision_evaluators`; no existe endpoint de asignación porque no fue definido en los contratos institucionales existentes.
+- La asociación de propuestas con instituciones dispone de un endpoint exclusivo para admin, pero la interfaz aún no incluye descubrimiento ni asignación de propuestas.
+- No existe endpoint de activación ni módulo de proyectos; una revisión lista según BR-01 no constituye un proyecto activo.
+- No existe distinción institucional entre observaciones privadas y públicas. La respuesta al investigador excluye identidad de evaluadores y solo libera evaluaciones después de una decisión.
 - Una asignación de evaluador solo concede acceso a esa revisión. Las revisiones anteriores no conceden automáticamente acceso a la revisión vigente corregida.

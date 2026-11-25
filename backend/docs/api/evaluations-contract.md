@@ -70,7 +70,13 @@ El veredicto es seleccionado y enviado por el evaluador. Si difiere del sugerido
         "description": "...",
         "descriptors": {
           "aspects": [],
-          "levels": []
+          "levels": [
+            {
+              "score": 0,
+              "label": "No presentado",
+              "description": "No existe información suficiente para evaluar el criterio."
+            }
+          ]
         }
       }
     ]
@@ -79,6 +85,11 @@ El veredicto es seleccionado y enviado por el evaluador. Si difiere del sugerido
 ```
 
 ### Asignar evaluadores
+
+- `GET /api/proposals/{proposal}/revisions/{revision}/assignments`
+- Rol: `coordinator` con ámbito activo sobre la institución de la propuesta.
+- Respuesta `200`: asignaciones `assigned`, `completed` o `cancelled` para esa revisión, con `evaluator_id` y `evaluator_name` de cada asignación visibles para el coordinador autorizado.
+- La respuesta incluye el investigador propietario y los campos de la revisión vigente. El evaluador solo recibe sus propias asignaciones mediante `/api/evaluator/assignments`, con su propia identidad.
 
 - `POST /api/proposals/{proposal}/revisions/{revision}/assignments`
 - Rol: `coordinator` con ámbito activo sobre la institución de la propuesta.
@@ -99,7 +110,7 @@ El veredicto es seleccionado y enviado por el evaluador. Si difiere del sugerido
 - Rol: `coordinator` con ámbito activo sobre la institución.
 - Solo una asignación vigente sin completar puede cancelarse.
 - Body opcional: `{"cancellation_reason":"Motivo"}`.
-- Respuesta `200`: estado `cancelled`, `cancelled_by`, `cancelled_at` y motivo. La fila se conserva.
+- Respuesta `200`: estado `cancelled`, `cancelled_at` y motivo. La fila se conserva.
 
 ### Listar asignaciones del evaluador
 
@@ -231,6 +242,14 @@ Las migraciones agregan instituciones, alcance de coordinadores, extensión del 
 
 ## BR-02 y pendientes de integración
 
-En el repositorio todavía no existen proyectos, membresías ni evidencias confidenciales. No se implementó acceso estudiantil a evidencias ni una regla de membresía; deberá añadirse cuando esos contratos y entidades estén definidos.
+En el repositorio todavía no existen proyectos, membresías, tareas ni evidencias confidenciales. No se implementó acceso estudiantil a evidencias ni una regla de membresía; el frontend real no consulta rutas de proyecto inexistentes y no simula BR-02.
+
+Propuesta para una futura integración (pendiente; no representa recursos implementados):
+
+1. Añadir entidades y migraciones para proyectos, membresías con `revoked_at`, tareas vinculadas al proyecto y evidencias con clasificación y metadatos de almacenamiento.
+2. Autorizar cada lectura/escritura en Laravel mediante policies: cuenta activa, membresía activa, asignación de tarea y clasificación permitida. No aceptar propietario, estado de membresía o clasificación como prueba de autorización enviada por el cliente.
+3. Al revocar membresía, negar inmediatamente nuevas solicitudes y descargas; evitar enlaces de almacenamiento de larga duración. Registrar actor y fecha de cada revocación/cambio de clasificación.
+4. Probar acceso permitido/denegado por rol, pertenencia, asignación y clasificación, incluida revocación, antes de conectar la UI.
+5. Implementar los endpoints y contrato API antes de habilitar pantallas reales de proyectos, tareas o evidencias.
 
 Tampoco existe una política institucional para anonimizar evaluadores o clasificar observaciones como privadas. El contrato actual no expone identidad al investigador y libera feedback solo después de una decisión.
