@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Proposal;
 use App\Models\ProposalRevision;
+use App\Models\ProposalRevisionEvaluator;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -203,7 +204,10 @@ class ProposalTest extends TestCase
         $proposal = $this->createProposal($owner);
         $revision = $proposal->currentRevision;
 
-        $revision->evaluators()->attach($assigned->id);
+        ProposalRevisionEvaluator::create([
+            'proposal_revision_id' => $revision->id,
+            'evaluator_id' => $assigned->id,
+        ]);
 
         $this->authenticatedRequest($assigned)
             ->getJson(
@@ -224,7 +228,10 @@ class ProposalTest extends TestCase
         $evaluator = $this->createUser('evaluator', ['evaluator']);
         $proposal = $this->createProposal($owner);
         $firstRevision = $proposal->currentRevision;
-        $firstRevision->evaluators()->attach($evaluator->id);
+        $assignment = ProposalRevisionEvaluator::create([
+            'proposal_revision_id' => $firstRevision->id,
+            'evaluator_id' => $evaluator->id,
+        ]);
 
         $this->authenticatedRequest($owner)
             ->postJson(
@@ -246,6 +253,10 @@ class ProposalTest extends TestCase
                 "/api/proposals/{$proposal->id}/revisions/{$firstRevision->id}"
             )
             ->assertForbidden();
+
+        $this->authenticatedRequest($evaluator)
+            ->getJson("/api/evaluator/assignments/{$assignment->id}/evaluation")
+            ->assertNotFound();
 
         $this->authenticatedRequest($evaluator)
             ->getJson("/api/proposals/{$proposal->id}")

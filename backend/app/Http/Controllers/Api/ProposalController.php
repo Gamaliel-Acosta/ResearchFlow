@@ -8,6 +8,7 @@ use App\Http\Requests\UpdateProposalRequest;
 use App\Http\Resources\ProposalResource;
 use App\Models\Proposal;
 use App\Models\ProposalRevision;
+use App\Services\CoordinatorScopeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,17 +17,42 @@ use Illuminate\Validation\ValidationException;
 
 class ProposalController extends Controller
 {
-    public function index(Request $request): JsonResponse
-    {
+    public function index(
+        Request $request,
+        CoordinatorScopeService $coordinatorScope
+    ): JsonResponse {
         Gate::authorize('viewAny', Proposal::class);
 
         $query = Proposal::query()->latest();
 
-        if ($request->user()->hasRole('researcher')) {
-            $query->where('researcher_id', $request->user()->id);
-        } elseif ($request->user()->hasRole('evaluator')) {
-            $query->visibleToEvaluator($request->user());
-        }
+        $user = $request->user();
+        $query->where(function ($visibility) use ($user, $coordinatorScope) {
+            if ($user->hasRole('researcher')) {
+                $visibility->where('researcher_id', $user->id);
+            }
+
+            if ($user->hasRole('evaluator')) {
+                $evaluatorVisibility = fn ($evaluatorQuery) => $evaluatorQuery
+                    ->visibleToEvaluator($user);
+
+                if ($user->hasRole('researcher')) {
+                    $visibility->orWhere($evaluatorVisibility);
+                } else {
+                    $visibility->where($evaluatorVisibility);
+                }
+            }
+
+            if ($user->hasRole('coordinator')) {
+                $coordinatorVisibility = fn ($coordinatorQuery) => $coordinatorScope
+                    ->constrainProposals($coordinatorQuery, $user);
+
+                if ($user->hasAnyRole(['researcher', 'evaluator'])) {
+                    $visibility->orWhere($coordinatorVisibility);
+                } else {
+                    $visibility->where($coordinatorVisibility);
+                }
+            }
+        });
 
         if ($status = $request->query('status')) {
             $query->where('status', $status);
