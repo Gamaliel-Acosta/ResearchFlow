@@ -1,4 +1,5 @@
 import type { RoleCode } from './auth';
+export * from './evaluations';
 
 export type ProposalStatus =
   | 'draft'
