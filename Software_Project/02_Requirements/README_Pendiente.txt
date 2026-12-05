@@ -1,0 +1,1 @@
+Incluye Updated_SRS.docx y Requirements_Traceability_Matrix.xlsx. Los identificadores RF/BR son una normalización nueva; deben mapearse a la línea base original y validarse con stakeholders.

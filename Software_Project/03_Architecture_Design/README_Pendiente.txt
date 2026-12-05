@@ -1,0 +1,1 @@
+Incluye Architecture_Design_Consolidated.docx. Los diagramas editables deben regenerarse desde fuentes PlantUML/Figma finales; no se afirma que las imágenes de los documentos originales sean editables o estén actualizadas.
