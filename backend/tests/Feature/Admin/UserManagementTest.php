@@ -333,6 +333,24 @@ class UserManagementTest extends TestCase
         ])->assertUnauthorized();
     }
 
+    public function test_disabled_admin_cannot_update_user_roles(): void
+    {
+        $admin = $this->createUserWithRoles(['admin']);
+        $user = $this->createUserWithRoles(['student']);
+        $this->createRole('researcher');
+
+        DB::table('users')
+            ->where('id', $admin->id)
+            ->update(['active' => false]);
+        $admin->refresh();
+
+        $this->authenticatedRequest($admin)
+            ->patchJson("/api/admin/users/{$user->id}/roles", [
+                'roles' => ['researcher'],
+            ])
+            ->assertForbidden();
+    }
+
     private function authenticatedRequest(User $user)
     {
         return $this->actingAs($user)
@@ -355,7 +373,7 @@ class UserManagementTest extends TestCase
         DB::table('users')->insert([
             'id' => $userId,
             'name' => $name,
-            'email' => $email ?? Str::uuid() . '@example.com',
+            'email' => $email ?? Str::uuid().'@example.com',
             'password_hash' => bcrypt('TestPassword123!'),
             'active' => true,
             'session_version' => 0,

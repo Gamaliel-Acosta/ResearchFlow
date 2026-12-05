@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/useAuth';
 
 const strategies = [
   { name: 'Zero-shot', accuracy: '81.82%', recall: '52.94%', hallucination: '18.18%', width: '81.82%' },
@@ -34,16 +35,41 @@ const reviewAreas = [
 ];
 
 export default function Dashboard() {
+  const { user, hasRole } = useAuth();
+
+  const getPrimaryAction = () => {
+    if (hasRole('admin')) {
+      return { to: '/status', label: 'Administrar usuarios' };
+    }
+    if (hasRole('researcher')) {
+      return { to: '/submit', label: 'Gestionar propuestas' };
+    }
+    if (hasRole('student')) {
+      return { to: '/deliverables', label: 'Ver mis tareas y entregables' };
+    }
+    if (hasRole('evaluator')) {
+      return { to: '/evaluate', label: 'Revisar evaluaciones' };
+    }
+    if (hasRole('coordinator')) {
+      return { to: '/evaluate', label: 'Supervisar evaluaciones' };
+    }
+    return { to: '/ai-assistant', label: 'Consultar Asistente IA' };
+  };
+
+  const primaryAction = getPrimaryAction();
+
   return (
     <div className="dashboard">
       <section className="welcome-row">
         <div>
-          <p className="eyebrow">PANEL DE CONTROL</p>
-          <h1>Resumen de auditoría</h1>
-          <p className="welcome-description">Calidad y trazabilidad de los requisitos de proyectos de investigación.</p>
+          <p className="eyebrow">PANEL DE CONTROL · {user?.roles?.join(', ').toUpperCase() || 'USUARIO'}</p>
+          <h1>Hola, {user?.name || 'Investigador'}</h1>
+          <p className="welcome-description">
+            Plataforma universitaria ResearchFlow: calidad, trazabilidad y gestión segura de proyectos.
+          </p>
         </div>
-        <Link className="primary-button" to="/evaluate">
-          <span aria-hidden="true">+</span> Revisar hallazgos
+        <Link className="primary-button" to={primaryAction.to}>
+          <span aria-hidden="true">+</span> {primaryAction.label}
         </Link>
       </section>
 
@@ -131,7 +157,7 @@ export default function Dashboard() {
             <p className="eyebrow">ALCANCE DEL ANÁLISIS</p>
             <h2>Áreas clave de revisión</h2>
           </div>
-          <Link className="text-link" to="/evaluate">Ver evaluación <span aria-hidden="true">→</span></Link>
+          <Link className="text-link" to="/ai-assistant">Consultar asistente <span aria-hidden="true">→</span></Link>
         </div>
         <div className="area-grid">
           {reviewAreas.map((area) => (

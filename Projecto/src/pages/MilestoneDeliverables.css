@@ -1,0 +1,374 @@
+.deliverables-container {
+  display: grid;
+  gap: 22px;
+}
+
+.deliverables-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.deliverables-header h1 {
+  margin: 6px 0 4px;
+  color: #101b2d;
+  font-size: 24px;
+  font-weight: 750;
+}
+
+.project-select-card {
+  background: #ffffff;
+  border: 1px solid #e7ebf1;
+  border-radius: 10px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.project-select-info h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  color: #101b2d;
+}
+
+.project-select-info p {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* Milestones horizontal / grid track */
+.milestones-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.milestone-card {
+  background: #ffffff;
+  border: 1px solid #e7ebf1;
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ms-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.milestone-card h4 {
+  margin: 0;
+  font-size: 14px;
+  color: #101b2d;
+  line-height: 1.4;
+}
+
+.ms-desc {
+  margin: 0;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.ms-progress-bar-wrap {
+  width: 100%;
+  height: 6px;
+  background: #e2e8f0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.ms-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #45bea8, #277e82);
+  transition: width 300ms ease;
+}
+
+.ms-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #64748b;
+}
+
+/* Tasks table & items */
+.tasks-section {
+  display: grid;
+  gap: 14px;
+}
+
+.task-priority-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.task-priority-tag.high {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.task-priority-tag.medium {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.task-priority-tag.low {
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.task-status-select {
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 12px;
+  background: #ffffff;
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.evidence-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.evidence-tag.pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.evidence-tag.approved {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.evidence-tag.rejected {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.project-panel {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  background: #fff;
+  border: 1px solid #e7ebf1;
+  border-radius: 10px;
+}
+
+.project-section-heading,
+.task-card-heading,
+.project-member,
+.task-card-actions,
+.evidence-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.project-section-heading h2,
+.project-task-card h3,
+.milestone-card h3 {
+  margin: 0;
+  color: #101b2d;
+  font-size: 16px;
+}
+
+.project-section-heading p,
+.task-card-heading p,
+.project-member small {
+  display: block;
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.project-status-label {
+  color: #277e82;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.project-alert {
+  padding: 12px 16px;
+  border-radius: 8px;
+}
+
+.project-alert.error {
+  color: #991b1b;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.project-alert.success {
+  color: #065f46;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+}
+
+.project-form {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.project-form label,
+.deliverables-header label,
+.project-select-card label,
+.task-card-actions label {
+  display: grid;
+  gap: 6px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.project-form input,
+.project-form textarea,
+.project-form select {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: white;
+  color: #1e293b;
+  font: inherit;
+}
+
+.project-form textarea {
+  min-height: 74px;
+  resize: vertical;
+}
+
+.project-form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+.project-form-grid h3,
+.project-form-grid .wide-field {
+  grid-column: 1 / -1;
+}
+
+.inline-form {
+  grid-template-columns: minmax(220px, 1fr) auto;
+  align-items: end;
+}
+
+.project-member-list,
+.project-history-list,
+.project-task-list {
+  display: grid;
+  gap: 10px;
+}
+
+.project-member {
+  padding: 10px 0;
+  border-bottom: 1px solid #edf0f4;
+}
+
+.project-history-list {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.project-history-list h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.empty-inline {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.project-task-card {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.task-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.evidence-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid #edf0f4;
+  list-style: none;
+}
+
+.evidence-list li {
+  font-size: 12px;
+}
+
+.btn-action.danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.task-history-list {
+  display: grid;
+  gap: 12px;
+  padding-left: 20px;
+}
+
+.task-history-list pre {
+  overflow: auto;
+  padding: 8px;
+  background: #f1f5f9;
+  border-radius: 5px;
+}
+
+.project-panel .btn-confirm,
+.project-panel .btn-action {
+  justify-self: start;
+}
+
+@media (max-width: 700px) {
+  .inline-form {
+    grid-template-columns: 1fr;
+  }
+
+  .project-member,
+  .evidence-list li {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

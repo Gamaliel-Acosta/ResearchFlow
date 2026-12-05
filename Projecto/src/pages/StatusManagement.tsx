@@ -7,6 +7,12 @@ import {
 } from 'react';
 import axios from 'axios';
 import { userManagementService } from '../services/userManagement';
+import {
+  getActiveCoordinators,
+  institutionManagementService,
+  type CoordinatorInstitution,
+  type Institution,
+} from '../services/institutionManagement';
 import type {
   CreateUserData,
   ManagedUser,
@@ -56,6 +62,17 @@ export default function StatusManagement() {
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [institutions, setInstitutions] = useState<Institution[]>([]);
+  const [loadingInstitutions, setLoadingInstitutions] = useState(true);
+  const [savingInstitutionId, setSavingInstitutionId] = useState<string | null>(null);
+  const [institutionForm, setInstitutionForm] = useState({ name: '', code: '' });
+  const [creatingInstitution, setCreatingInstitution] = useState(false);
+  const [selectedCoordinatorId, setSelectedCoordinatorId] = useState('');
+  const [coordinatorAssignments, setCoordinatorAssignments] = useState<
+    CoordinatorInstitution[]
+  >([]);
+  const [loadingCoordinatorAssignments, setLoadingCoordinatorAssignments] =
+    useState(false);
 
   const loadUsers = useCallback(async () => {
     try {
@@ -84,9 +101,99 @@ export default function StatusManagement() {
     }
   }, []);
 
+  const loadInstitutions = useCallback(async () => {
+    try {
+      setLoadingInstitutions(true);
+      setError('');
+      setInstitutions(await institutionManagementService.getInstitutions());
+    } catch (err) {
+      setError(
+        axios.isAxiosError(err)
+          ? err.response?.data?.message || 'No fue posible cargar las instituciones.'
+          : 'Ocurrió un error inesperado al cargar las instituciones.',
+      );
+    } finally {
+      setLoadingInstitutions(false);
+    }
+  }, []);
+
+  const loadCoordinatorAssignments = useCallback(async (coordinatorId: string) => {
+    try {
+      setLoadingCoordinatorAssignments(true);
+      setError('');
+      setCoordinatorAssignments(
+        await institutionManagementService.getCoordinatorInstitutions(coordinatorId),
+      );
+    } catch (err) {
+      setError(
+        axios.isAxiosError(err)
+          ? err.response?.data?.message ||
+              'No fue posible consultar las designaciones del coordinador.'
+          : 'Ocurrió un error inesperado al consultar las designaciones.',
+      );
+    } finally {
+      setLoadingCoordinatorAssignments(false);
+    }
+  }, []);
+
   useEffect(() => {
-    void loadUsers();
+    let active = true;
+
+    const initialize = async () => {
+      await Promise.resolve();
+      if (active) {
+        await loadUsers();
+      }
+    };
+
+    void initialize();
+
+    return () => {
+      active = false;
+    };
   }, [loadUsers]);
+
+  useEffect(() => {
+    let active = true;
+    const initialize = async () => {
+      await Promise.resolve();
+      if (active) {
+        await loadInstitutions();
+      }
+    };
+
+    void initialize();
+    return () => {
+      active = false;
+    };
+  }, [loadInstitutions]);
+
+  const activeCoordinators = useMemo(() => getActiveCoordinators(users), [users]);
+  const effectiveCoordinatorId = activeCoordinators.some(
+    (coordinator) => coordinator.id === selectedCoordinatorId,
+  )
+    ? selectedCoordinatorId
+    : activeCoordinators[0]?.id || '';
+  const selectedCoordinatorAssignments = coordinatorAssignments.filter(
+    (assignment) => assignment.coordinator_id === effectiveCoordinatorId,
+  );
+
+  useEffect(() => {
+    if (!effectiveCoordinatorId) return;
+
+    let active = true;
+    const load = async () => {
+      await Promise.resolve();
+      if (active) {
+        await loadCoordinatorAssignments(effectiveCoordinatorId);
+      }
+    };
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [effectiveCoordinatorId, loadCoordinatorAssignments]);
 
   const filteredUsers = useMemo(() => {
     return users.filter((user) => {
@@ -205,6 +312,118 @@ export default function StatusManagement() {
 
   const getRoleLabel = (role: RoleCode): string => {
     return roleOptions.find((option) => option.code === role)?.label || role;
+  };
+
+  const handleCreateInstitution = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = institutionForm.name.trim();
+    const code = institutionForm.code.trim();
+    if (!name || !code) {
+      setError('El nombre y el código de la institución son obligatorios.');
+      return;
+    }
+
+    try {
+      setCreatingInstitution(true);
+      setError('');
+      setSuccess('');
+      const institution = await institutionManagementService.createInstitution({
+        name,
+        code,
+        is_active: true,
+      });
+      setInstitutions((current) =>
+        [...current, institution].sort((first, second) =>
+          first.name.localeCompare(second.name),
+        ),
+      );
+      setInstitutionForm({ name: '', code: '' });
+      setSuccess('Institución creada correctamente.');
+    } catch (err) {
+      setError(
+        axios.isAxiosError(err)
+          ? err.response?.data?.message || 'No fue posible crear la institución.'
+          : 'Ocurrió un error inesperado al crear la institución.',
+      );
+    } finally {
+      setCreatingInstitution(false);
+    }
+  };
+
+  const handleInstitutionStatusChange = async (institution: Institution) => {
+    try {
+      setSavingInstitutionId(institution.id);
+      setError('');
+      setSuccess('');
+      const updated = await institutionManagementService.updateInstitution(
+        institution.id,
+        { is_active: !institution.is_active },
+      );
+      setInstitutions((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      setSuccess(
+        updated.is_active
+          ? 'Institución activada correctamente.'
+          : 'Institución desactivada correctamente.',
+      );
+    } catch (err) {
+      setError(
+        axios.isAxiosError(err)
+          ? err.response?.data?.message || 'No fue posible actualizar la institución.'
+          : 'Ocurrió un error inesperado al actualizar la institución.',
+      );
+    } finally {
+      setSavingInstitutionId(null);
+    }
+  };
+
+  const handleAssignCoordinator = async (institution: Institution) => {
+    if (!effectiveCoordinatorId) {
+      setError('No hay coordinadores activos disponibles para asignar.');
+      return;
+    }
+    try {
+      setSavingInstitutionId(institution.id);
+      setError('');
+      setSuccess('');
+      await institutionManagementService.assignCoordinator(
+        institution.id,
+        effectiveCoordinatorId,
+      );
+      await loadCoordinatorAssignments(effectiveCoordinatorId);
+      setSuccess('Designación institucional creada correctamente.');
+    } catch (err) {
+      setError(
+        axios.isAxiosError(err)
+          ? err.response?.data?.message || 'No fue posible asignar al coordinador.'
+          : 'Ocurrió un error inesperado al asignar al coordinador.',
+      );
+    } finally {
+      setSavingInstitutionId(null);
+    }
+  };
+
+  const handleRevokeCoordinator = async (assignment: CoordinatorInstitution) => {
+    try {
+      setSavingInstitutionId(assignment.institution_id);
+      setError('');
+      setSuccess('');
+      await institutionManagementService.revokeCoordinator(
+        assignment.institution_id,
+        assignment.coordinator_id,
+      );
+      await loadCoordinatorAssignments(assignment.coordinator_id);
+      setSuccess('Designación institucional revocada; el cambio ya está registrado.');
+    } catch (err) {
+      setError(
+        axios.isAxiosError(err)
+          ? err.response?.data?.message || 'No fue posible revocar la designación.'
+          : 'Ocurrió un error inesperado al revocar la designación.',
+      );
+    } finally {
+      setSavingInstitutionId(null);
+    }
   };
 
   const openRoleEditor = (user: ManagedUser) => {
@@ -568,6 +787,219 @@ export default function StatusManagement() {
           </button>
         </div>
       )}
+
+      <section className="status-users-section">
+        <div className="status-section-heading">
+          <div>
+            <h2>Instituciones</h2>
+            <p>
+              Administra instituciones y designa coordinadores. Los permisos académicos no se
+              otorgan por ser administrador.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="status-refresh-button"
+            onClick={() => void loadInstitutions()}
+            disabled={loadingInstitutions || creatingInstitution}
+          >
+            ↻ Actualizar
+          </button>
+        </div>
+
+        <form className="status-create-form" onSubmit={handleCreateInstitution}>
+          <label>
+            Nombre de la institución
+            <input
+              value={institutionForm.name}
+              onChange={(event) =>
+                setInstitutionForm((current) => ({ ...current, name: event.target.value }))
+              }
+              disabled={creatingInstitution}
+              required
+            />
+          </label>
+          <label>
+            Código único
+            <input
+              value={institutionForm.code}
+              onChange={(event) =>
+                setInstitutionForm((current) => ({ ...current, code: event.target.value }))
+              }
+              disabled={creatingInstitution}
+              required
+            />
+          </label>
+          <button type="submit" className="status-create-button" disabled={creatingInstitution}>
+            {creatingInstitution ? 'Creando...' : 'Crear institución'}
+          </button>
+        </form>
+
+        {loadingInstitutions ? (
+          <div className="status-loading">
+            <span className="status-spinner" />
+            <p>Cargando instituciones...</p>
+          </div>
+        ) : institutions.length === 0 ? (
+          <div className="status-empty">
+            <h3>No hay instituciones registradas</h3>
+            <p>Usa el formulario para crear la primera institución.</p>
+          </div>
+        ) : (
+          <div className="status-table-container">
+            <table className="status-table">
+              <thead>
+                <tr>
+                  <th>Institución</th>
+                  <th>Estado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {institutions.map((institution) => {
+                  const alreadyAssigned = selectedCoordinatorAssignments.some(
+                    (assignment) =>
+                      assignment.institution_id === institution.id && !assignment.revoked_at,
+                  );
+                  const saving = savingInstitutionId === institution.id;
+
+                  return (
+                    <tr key={institution.id}>
+                      <td>
+                        <div className="status-user-info">
+                          <div>
+                            <strong>{institution.name}</strong>
+                            <span>{institution.code}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span
+                          className={`status-badge ${
+                            institution.is_active
+                              ? 'status-badge-active'
+                              : 'status-badge-inactive'
+                          }`}
+                        >
+                          <span className="status-badge-dot" />
+                          {institution.is_active ? 'Activa' : 'Inactiva'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="status-row-actions">
+                          <button
+                            type="button"
+                            className="status-role-button"
+                            onClick={() => void handleAssignCoordinator(institution)}
+                            disabled={
+                              !institution.is_active ||
+                              !effectiveCoordinatorId ||
+                              alreadyAssigned ||
+                              saving
+                            }
+                          >
+                            {alreadyAssigned
+                              ? 'Coordinador asignado'
+                              : 'Asignar coordinador seleccionado'}
+                          </button>
+                          <button
+                            type="button"
+                            className={`status-action-button ${
+                              institution.is_active
+                                ? 'status-deactivate-button'
+                                : 'status-activate-button'
+                            }`}
+                            onClick={() => void handleInstitutionStatusChange(institution)}
+                            disabled={saving}
+                          >
+                            {saving
+                              ? 'Actualizando...'
+                              : institution.is_active
+                                ? 'Desactivar'
+                                : 'Activar'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="status-users-section">
+        <div className="status-section-heading">
+          <div>
+            <h2>Designaciones de coordinadores</h2>
+            <p>Elige un usuario activo con rol coordinator para consultar o revocar su ámbito.</p>
+          </div>
+          <select
+            className="status-filter"
+            value={effectiveCoordinatorId}
+            onChange={(event) => setSelectedCoordinatorId(event.target.value)}
+            aria-label="Seleccionar coordinador"
+            disabled={activeCoordinators.length === 0}
+          >
+            {activeCoordinators.length === 0 ? (
+              <option value="">No hay coordinadores activos</option>
+            ) : (
+              activeCoordinators.map((coordinator) => (
+                <option key={coordinator.id} value={coordinator.id}>
+                  {coordinator.name} ({coordinator.email})
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+
+        {loadingCoordinatorAssignments ? (
+          <div className="status-loading">
+            <span className="status-spinner" />
+            <p>Cargando designaciones...</p>
+          </div>
+        ) : selectedCoordinatorAssignments.length === 0 ? (
+          <div className="status-empty">
+            <h3>Sin designaciones</h3>
+            <p>Este coordinador todavía no tiene instituciones asignadas.</p>
+          </div>
+        ) : (
+          <div className="status-table-container">
+            <table className="status-table">
+              <thead>
+                <tr>
+                  <th>Institución</th>
+                  <th>Fecha de asignación</th>
+                  <th>Estado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selectedCoordinatorAssignments.map((assignment) => (
+                  <tr key={assignment.id}>
+                    <td>{assignment.institution?.name || assignment.institution_id}</td>
+                    <td>{new Date(assignment.assigned_at).toLocaleDateString('es-MX')}</td>
+                    <td>{assignment.revoked_at ? 'Revocada' : 'Activa'}</td>
+                    <td>
+                      {!assignment.revoked_at && (
+                        <button
+                          type="button"
+                          className="status-action-button status-deactivate-button"
+                          onClick={() => void handleRevokeCoordinator(assignment)}
+                          disabled={savingInstitutionId === assignment.institution_id}
+                        >
+                          Revocar designación
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <section className="status-users-section">
         <div className="status-section-heading">

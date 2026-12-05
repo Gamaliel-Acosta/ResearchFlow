@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import './Login.css';
 
 export default function Login() {
-  const { user, login, loading } = useAuth();
+  const { user, login, loading, sessionNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -175,6 +175,13 @@ export default function Login() {
                 </button>
               </div>
             </div>
+
+            {sessionNotice && !error && (
+              <div className="login-session-notice" role="status">
+                <span className="login-session-icon">ℹ</span>
+                <span>{sessionNotice}</span>
+              </div>
+            )}
 
             {error && (
               <div className="login-error" role="alert">

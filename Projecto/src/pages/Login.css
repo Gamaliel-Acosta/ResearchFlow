@@ -222,6 +222,32 @@
   opacity: 0.5;
 }
 
+.login-session-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1px solid #c2e2dc;
+  border-radius: 8px;
+  background: #f0f9f7;
+  color: #1d6e63;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.login-session-icon {
+  display: grid;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 50%;
+  background: #268c7e;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .login-error {
   display: flex;
   align-items: flex-start;

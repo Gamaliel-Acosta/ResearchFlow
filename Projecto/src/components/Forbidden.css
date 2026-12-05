@@ -1,0 +1,134 @@
+.forbidden-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 180px);
+  padding: 30px 20px;
+}
+
+.forbidden-card {
+  max-width: 540px;
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid #e5ebf2;
+  border-radius: 14px;
+  padding: 40px 36px;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(16, 27, 45, 0.05);
+}
+
+.forbidden-icon-wrapper {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fef3e9;
+  color: #d97706;
+}
+
+.forbidden-icon-wrapper svg {
+  width: 32px;
+  height: 32px;
+}
+
+.forbidden-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #ffedd5;
+  margin-bottom: 14px;
+}
+
+.forbidden-card h2 {
+  margin: 0 0 10px;
+  font-size: 22px;
+  color: #1e293b;
+  font-weight: 700;
+}
+
+.forbidden-lead {
+  margin: 0 0 24px;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.forbidden-details {
+  background: #f8fafc;
+  border: 1px solid #edf2f7;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 22px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.forbidden-detail-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+}
+
+.detail-label {
+  color: #64748b;
+  font-weight: 500;
+}
+
+.detail-value {
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.detail-value.current-role {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.detail-value.allowed-roles {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.forbidden-help {
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0 0 28px;
+}
+
+.forbidden-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.forbidden-button.primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 22px;
+  border-radius: 8px;
+  background: #101b2d;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 150ms ease, transform 150ms ease;
+}
+
+.forbidden-button.primary:hover {
+  background: #1c2e4a;
+  transform: translateY(-1px);
+}
