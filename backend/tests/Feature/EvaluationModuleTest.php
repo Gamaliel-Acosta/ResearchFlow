@@ -60,6 +60,11 @@ class EvaluationModuleTest extends TestCase
 
     public function test_database_seeder_installs_rubric_idempotently_without_creating_users(): void
     {
+        config([
+            'app.env' => 'production',
+            'demo.enabled' => false,
+        ]);
+
         $this->seed(DatabaseSeeder::class);
         $this->seed(DatabaseSeeder::class);
 

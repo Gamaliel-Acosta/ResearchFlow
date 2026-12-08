@@ -14,8 +14,22 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RoleSeeder::class,
             EvaluationRubricSeeder::class,
-            CreateSecondaryEvaluatorSeeder::class,
-            AcademicDemoSeeder::class,
         ]);
+
+        if (in_array(config('app.env'), ['local', 'testing'], true)) {
+            $this->call([
+                CreateSecondaryEvaluatorSeeder::class,
+                AcademicDemoSeeder::class,
+            ]);
+
+            return;
+        }
+
+        if (
+            config('app.env') === 'production'
+            && config('demo.enabled') === true
+        ) {
+            $this->call(ProductionDemoSeeder::class);
+        }
     }
 }

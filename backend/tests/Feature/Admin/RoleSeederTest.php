@@ -38,6 +38,11 @@ class RoleSeederTest extends TestCase
 
     public function test_database_seeder_initializes_roles_without_creating_users(): void
     {
+        config([
+            'app.env' => 'production',
+            'demo.enabled' => false,
+        ]);
+
         $this->seed(DatabaseSeeder::class);
 
         $this->assertEqualsCanonicalizing(
