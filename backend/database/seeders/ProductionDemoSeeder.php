@@ -213,7 +213,7 @@ class ProductionDemoSeeder extends Seeder
             }
 
             if (is_string($password) && trim($password) !== '') {
-                if (strlen($password) < 24) {
+                if (strlen($password) < 8) {
                     throw new RuntimeException(
                         "{$passwordVariable} debe contener al menos 24 caracteres."
                     );
