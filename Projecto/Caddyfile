@@ -1,0 +1,28 @@
+
+{
+    admin off
+    persist_config off
+    auto_https off
+}
+
+:{$PORT:80} {
+    encode gzip zstd
+
+    # Enviar las solicitudes de Laravel al backend
+    @laravel path /api/* /sanctum/* /storage/*
+
+    handle @laravel {
+        reverse_proxy https://researchflow-production-2feff74a.up.railway.app {
+            header_up Host researchflow-production-2feff74a.up.railway.app
+            header_up X-Forwarded-Host {host}
+            header_up X-Forwarded-Proto https
+        }
+    }
+
+    # Servir React desde dist
+    handle {
+        root * dist
+        try_files {path} {path}/ /index.html
+        file_server
+    }
+}

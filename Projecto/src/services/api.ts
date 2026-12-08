@@ -1,10 +1,10 @@
+
 import axios from 'axios';
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || 'http://localhost:8000';
+export const API_BASE_URL = '';
 
 const api = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: '/',
   withCredentials: true,
   withXSRFToken: true,
   headers: {
@@ -20,13 +20,14 @@ api.interceptors.response.use(
     if (axios.isAxiosError(error) && error.response) {
       const { status, config } = error.response;
 
-      // Si recibimos 401 y no es la petición de login, emitir evento de expiración de sesión
       const isLoginRequest = config?.url?.includes('/api/login');
+
       if (status === 401 && !isLoginRequest && typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent('auth:session-expired', {
             detail: {
-              message: 'Tu sesión ha expirado o fue revocada por el servidor. Inicia sesión nuevamente.',
+              message:
+                'Tu sesión ha expirado o fue revocada por el servidor. Inicia sesión nuevamente.',
             },
           }),
         );
