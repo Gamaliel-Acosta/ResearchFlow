@@ -40,6 +40,11 @@ class ProposalRevisionPolicy
             ->exists();
     }
 
+    public function viewDocuments(User $user, ProposalRevision $revision): bool
+    {
+        return $user->active && $this->view($user, $revision);
+    }
+
     public function create(User $user): bool
     {
         return $user->active && $user->hasRole('researcher');

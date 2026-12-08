@@ -139,7 +139,30 @@ class ProposalTest extends TestCase
 
         $this->authenticatedRequest($researcher)
             ->postJson("/api/proposals/{$proposal->id}/revisions/{$revision->id}/submit")
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonStructure([
+                'data' => [
+                    'id',
+                    'proposal_id',
+                    'parent_revision_id',
+                    'revision_number',
+                    'title',
+                    'description',
+                    'category',
+                    'metadata',
+                    'status',
+                    'submitted_at',
+                    'created_at',
+                    'updated_at',
+                ],
+            ])
+            ->assertJsonPath('data.id', $revision->id)
+            ->assertJsonPath('data.proposal_id', $proposal->id)
+            ->assertJsonPath('data.status', 'submitted');
+
+        $this->authenticatedRequest($researcher)
+            ->postJson("/api/proposals/{$proposal->id}/revisions/{$revision->id}/submit")
+            ->assertForbidden();
 
         $proposal->refresh();
         $revision->refresh();

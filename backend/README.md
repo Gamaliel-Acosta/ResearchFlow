@@ -27,7 +27,7 @@ Requisitos: PHP 8.4 con `pdo_pgsql`, Composer y PostgreSQL 18.
    php artisan serve --host 127.0.0.1 --port 8000
    ```
 
-No se crea un usuario administrador inicial. El procedimiento institucional debe provisionarlo. Las evidencias usan explícitamente el disco privado `local`, bajo `storage/app/private`; no las publiques mediante enlaces simbólicos.
+No se crea un usuario administrador inicial. El procedimiento institucional debe provisionarlo. Los documentos de propuestas y evidencias se guardan en el disco privado configurado por `FILESYSTEM_DISK`; el valor local predeterminado usa `storage/app/private`. No publiques esos archivos mediante enlaces simbólicos. Para configurar almacenamiento local o compatible con S3 en despliegues, consulta `docs/deployment.md`.
 
 ## Pruebas
 
@@ -44,6 +44,7 @@ Para validar en PostgreSQL, un administrador debe aprovisionar una base de prueb
 - El SPA solicita `/sanctum/csrf-cookie`, luego `POST /api/login`, y conserva la cookie. CORS, dominio/stateful de Sanctum y atributos de cookie deben coincidir con el origen del frontend.
 - Las policies Laravel validan propiedad, asignación, ámbito institucional, membresía, tarea y clasificación. Un `admin` sin rol/alcance académico aplicable no obtiene datos académicos.
 - Los proyectos solo se crean en la activación transaccional BR-01. La descarga de evidencia pasa por una ruta autenticada; no se generan enlaces públicos.
+- Los PDF de propuestas se asocian a una revisión y solo se consultan/descargan mediante rutas autenticadas y autorizadas.
 - La clasificación de evidencia documentada para esta integración es: pública para usuarios con acceso al proyecto; interna para investigador responsable/coordinador autorizado; confidencial para esos roles y estudiantes con membresía activa asignados a la tarea.
 
 ## Contratos
@@ -55,3 +56,4 @@ Para validar en PostgreSQL, un administrador debe aprovisionar una base de prueb
 - `docs/api/planning-contract.md`
 - `docs/api/evidences-contract.md`
 - `docs/roles-permissions.md`
+- `docs/deployment.md`

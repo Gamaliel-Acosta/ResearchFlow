@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Models\Proposal;
+use App\Models\ProposalRevision;
 use App\Models\User;
 use App\Services\CoordinatorScopeService;
 
@@ -55,6 +56,20 @@ class ProposalPolicy
         return $user->active
             && $user->hasRole('researcher')
             && $proposal->researcher_id === $user->id;
+    }
+
+    public function uploadDocument(
+        User $user,
+        Proposal $proposal,
+        ProposalRevision $revision
+    ): bool {
+        return $user->active
+            && $user->hasRole('researcher')
+            && $proposal->researcher_id === $user->id
+            && $proposal->isDraft()
+            && $proposal->current_revision_id === $revision->id
+            && $revision->proposal_id === $proposal->id
+            && ! $revision->isSubmitted();
     }
 
     public function submit(User $user, Proposal $proposal): bool

@@ -38,23 +38,34 @@ export interface ProposalUpdatePayload {
   metadata?: Record<string, unknown>;
 }
 
-// Sección 5: Revisiones (POST, GET /api/proposals/{proposal}/revisions)
-export interface ProposalRevision {
+// Resource response for proposal revisions from Laravel.
+export interface ProposalRevisionResource {
   id: string;
   proposal_id: string;
-  revision_number?: number;
-  status: 'draft' | 'submitted' | 'in_review' | 'changes_requested' | 'approved' | 'rejected';
-  submitted_at?: string | null;
-  documents?: {
-    id?: string;
-    name: string;
-    url?: string;
-    size?: string;
-    classification?: string;
-  }[];
-  metadata?: Record<string, unknown>;
-  created_at?: string;
-  updated_at?: string;
+  parent_revision_id: string | null;
+  revision_number: number;
+  title: string;
+  description: string | null;
+  category: string | null;
+  metadata: Record<string, unknown> | null;
+  status: 'draft' | 'submitted';
+  submitted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ProposalRevision = ProposalRevisionResource;
+
+export interface ProposalDocument {
+  id: string;
+  proposal_id: string;
+  proposal_revision_id: string;
+  uploaded_by: string;
+  file_name: string;
+  mime_type: 'application/pdf';
+  size: number;
+  sha256: string;
+  created_at: string;
 }
 
 // Sección 7: Consultar estado (GET /api/proposals/{proposal}/status)
@@ -120,6 +131,7 @@ export interface Proposal {
   durationMonths: number;
   documentFileName?: string;
   documentFileSize?: string;
+  documents?: ProposalDocument[];
   status: ProposalStatus;
   createdAt: string;
   updatedAt: string;

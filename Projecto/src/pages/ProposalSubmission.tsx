@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/useAuth';
 import { proposalService, type CreateProposalPayload } from '../services/proposalService';
-import type { Proposal, ProposalStatus } from '../types/proposals';
+import type { Proposal, ProposalDocument, ProposalStatus } from '../types/proposals';
 import { getApiErrorMessage } from '../utils/apiErrors';
+import { isDemoModeEnabled } from '../config/demoMode';
 import ResearcherFeedbackView from '../components/evaluations/ResearcherFeedbackView';
 import './ProposalSubmission.css';
 
@@ -24,6 +25,16 @@ const statusLabels: Record<ProposalStatus, { label: string; class: string }> = {
   active: { label: 'Proyecto activo', class: 'approved' },
 };
 
+type PendingSubmission = {
+  proposal: Proposal;
+  useDemoMode: boolean;
+  documentUploaded: boolean;
+};
+
+function formatDocumentSize(size: number): string {
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function ProposalSubmission() {
   const { user, hasRole } = useAuth();
   const isCoordinator = hasRole('coordinator');
@@ -31,6 +42,7 @@ export default function ProposalSubmission() {
 
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [loading, setLoading] = useState(true);
+  const [dataDemoMode, setDataDemoMode] = useState(isDemoModeEnabled);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
@@ -39,7 +51,12 @@ export default function ProposalSubmission() {
   // Modal de creación / edición
   const [showModal, setShowModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null);
+  const pendingSubmissionRef = useRef<PendingSubmission | null>(null);
+  const operationInProgress = useRef(false);
+  const loadRequestId = useRef(0);
+  const dataDemoModeRef = useRef(dataDemoMode);
 
   // Form State
   const [title, setTitle] = useState('');
@@ -49,59 +66,98 @@ export default function ProposalSubmission() {
   const [budget, setBudget] = useState(150000);
   const [durationMonths, setDurationMonths] = useState(12);
   const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentUploadStatus, setDocumentUploadStatus] = useState<
+    'idle' | 'uploading' | 'uploaded' | 'failed'
+  >('idle');
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [proposalDocuments, setProposalDocuments] = useState<ProposalDocument[]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentsError, setDocumentsError] = useState('');
+  const [downloadingDocumentId, setDownloadingDocumentId] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const selectedProposalId = selectedProposal?.id;
+  const selectedRevisionId = selectedProposal?.activeRevisionId;
+
+  const rememberPendingDraft = (
+    proposal: Proposal,
+    useDemoMode: boolean,
+    documentUploaded: boolean,
+  ) => {
+    const pending = { proposal, useDemoMode, documentUploaded };
+    pendingSubmissionRef.current = pending;
+    setPendingSubmission(pending);
+    if (dataDemoModeRef.current === useDemoMode) {
+      setProposals((current) => [
+        proposal,
+        ...current.filter((item) => item.id !== proposal.id),
+      ]);
+    }
+  };
+
+  const loadData = useCallback(async (useDemoMode: boolean) => {
+    const requestId = ++loadRequestId.current;
     try {
       setLoading(true);
       setError('');
       const data = await proposalService.getProposals({
         userEmail: user?.email,
         isCoordinator,
-      });
-      setProposals(data);
+      }, useDemoMode);
+      if (requestId === loadRequestId.current) {
+        setProposals(data);
+      }
     } catch (err) {
-      setError(
-        getApiErrorMessage(
-          err,
-          'No fue posible cargar las propuestas de investigación desde el backend.',
-        ),
-      );
+      if (requestId === loadRequestId.current) {
+        setError(
+          getApiErrorMessage(
+            err,
+            'No fue posible cargar las propuestas de investigación desde el backend.',
+          ),
+        );
+      }
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestId.current) {
+        setLoading(false);
+      }
     }
   }, [user, isCoordinator]);
 
   useEffect(() => {
     let active = true;
-    proposalService
-      .getProposals({
-        userEmail: user?.email,
-        isCoordinator,
-      })
-      .then((data) => {
-        if (active) setProposals(data);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(
-            getApiErrorMessage(
-              err,
-              'No fue posible cargar las propuestas de investigación desde el backend.',
-            ),
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const initialize = async () => {
+      await Promise.resolve();
+      if (active) {
+        await loadData(dataDemoMode);
+      }
+    };
+    void initialize();
 
     return () => {
       active = false;
+      loadRequestId.current += 1;
     };
-  }, [user, isCoordinator]);
+  }, [dataDemoMode, loadData]);
+
+  useEffect(() => {
+    const handleDemoModeChange = (event: Event) => {
+      const customEvent = event as CustomEvent<{ enabled: boolean }>;
+      dataDemoModeRef.current = customEvent.detail.enabled;
+      setProposals([]);
+      setSelectedProposal(null);
+      setProposalDocuments([]);
+      setDocumentsError('');
+      setDocumentsLoading(false);
+      setDataDemoMode(customEvent.detail.enabled);
+    };
+
+    window.addEventListener('rf:demo-mode-changed', handleDemoModeChange);
+    return () => {
+      window.removeEventListener('rf:demo-mode-changed', handleDemoModeChange);
+    };
+  }, []);
 
   const openNewModal = () => {
+    if (operationInProgress.current) return;
     setTitle('');
     setResearchArea(researchAreas[0]);
     setAbstract('');
@@ -109,8 +165,20 @@ export default function ProposalSubmission() {
     setBudget(150000);
     setDurationMonths(12);
     setDocumentFile(null);
+    setDocumentUploadStatus('idle');
     setFormErrors({});
+    setError('');
+    setSuccess('');
+    pendingSubmissionRef.current = null;
+    setPendingSubmission(null);
     setShowModal(true);
+  };
+
+  const closeNewModal = () => {
+    if (operationInProgress.current) return;
+    setShowModal(false);
+    pendingSubmissionRef.current = null;
+    setPendingSubmission(null);
   };
 
   const validateForm = () => {
@@ -128,7 +196,10 @@ export default function ProposalSubmission() {
       errors.durationMonths = 'La duración estimada debe estar entre 1 y 36 meses.';
     }
     if (documentFile) {
-      if (documentFile.type !== 'application/pdf' && !documentFile.name.endsWith('.pdf')) {
+      if (
+        !documentFile.name.toLowerCase().endsWith('.pdf')
+        || (documentFile.type && documentFile.type !== 'application/pdf')
+      ) {
         errors.file = 'Solo se admiten documentos en formato PDF.';
       } else if (documentFile.size > 15 * 1024 * 1024) {
         errors.file = 'El tamaño del documento no debe exceder 15 MB.';
@@ -138,60 +209,212 @@ export default function ProposalSubmission() {
     return Object.keys(errors).length === 0;
   };
 
-  const handleSaveProposal = async (statusTarget: 'draft' | 'submitted') => {
+  const handleSaveProposal = async (action: 'draft' | 'submit') => {
+    if (operationInProgress.current) return;
+    const pending = pendingSubmissionRef.current;
     if (!validateForm()) return;
+
+    operationInProgress.current = true;
     setIsSubmitting(true);
     setError('');
+    setSuccess('');
 
     try {
-      const collaborators = collaboratorsInput
-        .split(',')
-        .map((c) => c.trim())
-        .filter(Boolean);
-
+      const useDemoMode = pending?.useDemoMode ?? dataDemoModeRef.current;
       const payload: CreateProposalPayload = {
         title: title.trim(),
         description: abstract.trim(),
         abstract: abstract.trim(),
         category: researchArea,
         researchArea,
-        collaborators,
+        collaborators: collaboratorsInput
+          .split(',')
+          .map((c) => c.trim())
+          .filter(Boolean),
         budget: Number(budget),
         durationMonths: Number(durationMonths),
         documentFile,
-        status: statusTarget,
       };
 
-      await proposalService.createProposal(payload);
+      if (action === 'draft') {
+        let proposal = pending?.proposal;
+        const documentAlreadyUploaded = pending?.documentUploaded ?? !documentFile;
+        if (!proposal) {
+          proposal = await proposalService.createProposal(payload, useDemoMode);
+          rememberPendingDraft(proposal, useDemoMode, !documentFile);
+        }
 
-      setSuccess(
-        statusTarget === 'draft'
-          ? 'Borrador guardado correctamente. Puedes editarlo antes de enviarlo.'
-          : 'Propuesta enviada exitosamente para evaluación técnica institucional.',
-      );
-      setShowModal(false);
-      void loadData();
+        if (documentFile && !documentAlreadyUploaded) {
+          setDocumentUploadStatus('uploading');
+          const uploadedDocument = await proposalService.uploadProposalDocument(
+            proposal.id,
+            proposal.activeRevisionId,
+            documentFile,
+            useDemoMode,
+          );
+          proposal = {
+            ...proposal,
+            ...(uploadedDocument
+              ? { documents: [...(proposal.documents || []), uploadedDocument] }
+              : {}),
+            documentFileName: documentFile.name,
+            documentFileSize: formatDocumentSize(documentFile.size),
+          };
+          rememberPendingDraft(proposal, useDemoMode, true);
+          setDocumentUploadStatus('uploaded');
+        }
+
+        if (dataDemoModeRef.current !== useDemoMode) {
+          void loadData(dataDemoModeRef.current);
+        }
+        setSuccess(
+          documentFile
+            ? 'Borrador y documento PDF guardados correctamente. Puedes enviarlo cuando esté listo.'
+            : 'Borrador guardado correctamente. Puedes enviarlo cuando esté listo.',
+        );
+        setShowModal(false);
+        pendingSubmissionRef.current = null;
+        setPendingSubmission(null);
+      } else {
+        let result: {
+          proposal: Proposal;
+          useDemoMode: boolean;
+          revision: Awaited<ReturnType<typeof proposalService.submitProposal>>;
+        };
+        if (pending) {
+          let proposal = pending.proposal;
+          if (documentFile && !pending.documentUploaded) {
+            setDocumentUploadStatus('uploading');
+            const uploadedDocument = await proposalService.uploadProposalDocument(
+              proposal.id,
+              proposal.activeRevisionId,
+              documentFile,
+              pending.useDemoMode,
+            );
+            proposal = {
+              ...proposal,
+              ...(uploadedDocument
+                ? { documents: [...(proposal.documents || []), uploadedDocument] }
+                : {}),
+              documentFileName: documentFile.name,
+              documentFileSize: formatDocumentSize(documentFile.size),
+            };
+            rememberPendingDraft(proposal, pending.useDemoMode, true);
+            setDocumentUploadStatus('uploaded');
+          }
+          result = {
+            proposal,
+            useDemoMode: pending.useDemoMode,
+            revision: await proposalService.submitProposal(
+              proposal.id,
+              proposal.activeRevisionId,
+              pending.useDemoMode,
+            ),
+          };
+        } else {
+          setDocumentUploadStatus(documentFile ? 'uploading' : 'idle');
+          const submitted = await proposalService.createAndSubmitProposal(
+            payload,
+            (proposal, mode, documentUploaded) => {
+              if (documentUploaded && documentFile) {
+                proposal.documentFileName = documentFile.name;
+                proposal.documentFileSize = formatDocumentSize(documentFile.size);
+              }
+              rememberPendingDraft(proposal, mode, documentUploaded);
+              if (documentFile) {
+                setDocumentUploadStatus(documentUploaded ? 'uploaded' : 'uploading');
+              }
+            },
+          );
+          result = {
+            proposal: pendingSubmissionRef.current?.proposal || submitted.proposal,
+            useDemoMode: submitted.useDemoMode,
+            revision: submitted.revision,
+          };
+        }
+
+        pendingSubmissionRef.current = null;
+        setPendingSubmission(null);
+        if (dataDemoModeRef.current === result.useDemoMode) {
+          setProposals((current) =>
+            current.map((proposal) =>
+              proposal.id === result.proposal.id
+                ? {
+                    ...proposal,
+                    status: result.revision.status,
+                    activeRevisionId: result.revision.id,
+                    activeRevisionNumber: result.revision.revision_number,
+                    revisions: proposal.revisions?.map((revision) =>
+                      revision.id === result.revision.id ? result.revision : revision,
+                    ),
+                  }
+                : proposal,
+            ),
+          );
+        } else {
+          void loadData(dataDemoModeRef.current);
+        }
+        setSuccess('La propuesta fue enviada para evaluación institucional.');
+        setShowModal(false);
+      }
     } catch (err) {
+      if (documentFile && pendingSubmissionRef.current?.documentUploaded === false) {
+        setDocumentUploadStatus('failed');
+      }
       setError(
         getApiErrorMessage(
           err,
-          'No fue posible registrar la propuesta técnica en el servidor.',
+          pendingSubmissionRef.current?.documentUploaded === false
+            ? 'El borrador ya existe, pero no se pudo cargar el PDF. Corrige o vuelve a seleccionar el archivo y reintenta; no se creará otra propuesta.'
+            : pendingSubmissionRef.current
+            ? 'El borrador se guardó, pero el backend no confirmó el envío. Reintenta el envío; no se creará otra propuesta.'
+            : action === 'draft'
+              ? 'No fue posible guardar el borrador en el servidor.'
+              : 'No fue posible crear y enviar la propuesta al servidor.',
         ),
       );
     } finally {
+      operationInProgress.current = false;
       setIsSubmitting(false);
     }
   };
 
   const handleSubmitDraft = async (proposalId: string, revisionId?: string) => {
+    if (operationInProgress.current) return;
     if (!window.confirm('¿Confirmas el envío de esta propuesta a evaluación institucional?')) {
       return;
     }
+    operationInProgress.current = true;
+    setIsSubmitting(true);
+    setError('');
+    setSuccess('');
     try {
-      setError('');
-      await proposalService.submitProposal(proposalId, revisionId);
+      const useDemoMode = dataDemoModeRef.current;
+      const submittedRevision = await proposalService.submitProposal(
+        proposalId,
+        revisionId,
+        useDemoMode,
+      );
+      if (dataDemoModeRef.current === useDemoMode) {
+        setProposals((current) =>
+          current.map((proposal) =>
+            proposal.id === proposalId
+              ? {
+                  ...proposal,
+                  status: submittedRevision.status,
+                  activeRevisionId: submittedRevision.id,
+                  activeRevisionNumber: submittedRevision.revision_number,
+                  revisions: proposal.revisions?.map((revision) =>
+                    revision.id === submittedRevision.id ? submittedRevision : revision,
+                  ),
+                }
+              : proposal,
+          ),
+        );
+      } else {
+        void loadData(dataDemoModeRef.current);
+      }
       setSuccess('La propuesta ha sido enviada formalmente al comité evaluador.');
-      void loadData();
     } catch (err) {
       setError(
         getApiErrorMessage(
@@ -199,6 +422,62 @@ export default function ProposalSubmission() {
           'No fue posible enviar la propuesta. El backend no confirmó la operación.',
         ),
       );
+    } finally {
+      operationInProgress.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  const openProposalDetails = (proposal: Proposal) => {
+    setProposalDocuments([]);
+    setDocumentsError('');
+    setDocumentsLoading(!dataDemoModeRef.current);
+    setSelectedProposal(proposal);
+  };
+
+  const closeProposalDetails = () => {
+    setSelectedProposal(null);
+    setProposalDocuments([]);
+    setDocumentsError('');
+    setDocumentsLoading(false);
+  };
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedProposalId || dataDemoMode) return;
+
+    void proposalService.getProposalDocuments(
+      selectedProposalId,
+      selectedRevisionId,
+      dataDemoMode,
+    ).then((documents) => {
+      if (active) setProposalDocuments(documents);
+    }).catch((err) => {
+      if (active) {
+        setDocumentsError(
+          getApiErrorMessage(err, 'No fue posible consultar los documentos de esta propuesta.'),
+        );
+      }
+    }).finally(() => {
+      if (active) setDocumentsLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedProposalId, selectedRevisionId, dataDemoMode]);
+
+  const handleDownloadDocument = async (proposalDocument: ProposalDocument) => {
+    setDownloadingDocumentId(proposalDocument.id);
+    setDocumentsError('');
+    try {
+      await proposalService.downloadProposalDocument(proposalDocument);
+    } catch (err) {
+      setDocumentsError(
+        getApiErrorMessage(err, 'No fue posible descargar el documento autorizado.'),
+      );
+    } finally {
+      setDownloadingDocumentId(null);
     }
   };
 
@@ -233,6 +512,7 @@ export default function ProposalSubmission() {
             type="button"
             className="btn-action primary-submit"
             onClick={openNewModal}
+            disabled={isSubmitting}
             style={{ padding: '10px 18px', fontSize: '13px' }}
           >
             + Nueva Propuesta
@@ -358,7 +638,7 @@ export default function ProposalSubmission() {
                         <button
                           type="button"
                           className="btn-action"
-                          onClick={() => setSelectedProposal(prop)}
+                          onClick={() => openProposalDetails(prop)}
                         >
                           Ver detalle
                         </button>
@@ -367,8 +647,9 @@ export default function ProposalSubmission() {
                             type="button"
                             className="btn-action primary-submit"
                             onClick={() => void handleSubmitDraft(prop.id, prop.activeRevisionId)}
+                            disabled={isSubmitting}
                           >
-                            Enviar
+                            {isSubmitting ? 'Enviando...' : 'Enviar'}
                           </button>
                         )}
                       </div>
@@ -383,19 +664,24 @@ export default function ProposalSubmission() {
 
       {/* Modal Creación */}
       {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
+        <div className="modal-overlay" onClick={closeNewModal}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>Registrar Nueva Propuesta Técnica</h2>
               <button
                 type="button"
                 className="modal-close-btn"
-                onClick={() => setShowModal(false)}
+                onClick={closeNewModal}
+                disabled={isSubmitting}
               >
                 ✕
               </button>
             </div>
-            <div className="modal-body">
+            <fieldset
+              className="modal-body"
+              aria-label="Datos de la propuesta"
+              disabled={isSubmitting || Boolean(pendingSubmission)}
+            >
               <div className="form-group">
                 <label>Título de la Propuesta *</label>
                 <input
@@ -482,7 +768,8 @@ export default function ProposalSubmission() {
                   )}
                 </div>
               </div>
-
+            </fieldset>
+            <div className="modal-body document-upload-body">
               <div className="form-group">
                 <label>Documento Técnico Adjunto (PDF, máx. 15 MB)</label>
                 <label className="file-upload-box">
@@ -493,7 +780,7 @@ export default function ProposalSubmission() {
                   </svg>
                   <div>
                     {documentFile ? (
-                      <strong>{documentFile.name} ({(documentFile.size / (1024 * 1024)).toFixed(2)} MB)</strong>
+                      <strong>{documentFile.name} ({formatDocumentSize(documentFile.size)})</strong>
                     ) : (
                       <span>Haz clic para seleccionar el documento en PDF</span>
                     )}
@@ -501,7 +788,12 @@ export default function ProposalSubmission() {
                   <input
                     type="file"
                     accept=".pdf,application/pdf"
-                    onChange={(e) => setDocumentFile(e.target.files?.[0] || null)}
+                    disabled={isSubmitting || Boolean(pendingSubmission?.documentUploaded)}
+                    onChange={(e) => {
+                      setDocumentFile(e.target.files?.[0] || null);
+                      setFormErrors((current) => ({ ...current, file: '' }));
+                      setDocumentUploadStatus('idle');
+                    }}
                   />
                 </label>
                 {formErrors.file && (
@@ -509,14 +801,34 @@ export default function ProposalSubmission() {
                     {formErrors.file}
                   </span>
                 )}
+                {documentUploadStatus === 'uploading' && (
+                  <span className="document-upload-status" role="status">
+                    Cargando PDF al servidor...
+                  </span>
+                )}
+                {documentUploadStatus === 'uploaded' && documentFile && (
+                  <span className="document-upload-status" role="status">
+                    {pendingSubmission?.useDemoMode
+                      ? 'PDF registrado localmente en modo demostración; no se envió al backend.'
+                      : 'PDF cargado y asociado al borrador.'}
+                  </span>
+                )}
               </div>
             </div>
+            {error && <p className="proposal-document-error" role="alert">{error}</p>}
+            {pendingSubmission && (
+              <p className="pending-submission-note" role="status">
+                {pendingSubmission.documentUploaded
+                  ? 'El borrador ya existe. Al reintentar se enviará ese mismo registro, sin crear otra propuesta.'
+                  : 'El borrador ya existe. Al reintentar se asociará el PDF a la misma revisión, sin crear otra propuesta.'}
+              </p>
+            )}
 
             <div className="modal-footer">
               <button
                 type="button"
                 className="btn-action"
-                onClick={() => setShowModal(false)}
+                onClick={closeNewModal}
                 disabled={isSubmitting}
               >
                 Cancelar
@@ -525,17 +837,28 @@ export default function ProposalSubmission() {
                 type="button"
                 className="btn-action"
                 onClick={() => void handleSaveProposal('draft')}
-                disabled={isSubmitting}
+                disabled={
+                  isSubmitting
+                  || Boolean(pendingSubmission?.documentUploaded)
+                }
               >
                 Guardar Borrador
               </button>
               <button
                 type="button"
                 className="btn-action primary-submit"
-                onClick={() => void handleSaveProposal('submitted')}
+                onClick={() => void handleSaveProposal('submit')}
                 disabled={isSubmitting}
               >
-                {isSubmitting ? 'Enviando...' : 'Enviar a Evaluación'}
+                {isSubmitting
+                  ? documentUploadStatus === 'uploading'
+                    ? 'Cargando PDF...'
+                    : pendingSubmission
+                      ? 'Enviando...'
+                      : 'Creando y enviando...'
+                  : pendingSubmission
+                    ? 'Reintentar envío'
+                    : 'Enviar propuesta'}
               </button>
             </div>
           </div>
@@ -544,14 +867,14 @@ export default function ProposalSubmission() {
 
       {/* Modal Detalle */}
       {selectedProposal && (
-        <div className="modal-overlay" onClick={() => setSelectedProposal(null)}>
+        <div className="modal-overlay" onClick={closeProposalDetails}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>Detalle de Propuesta: {selectedProposal.code}</h2>
               <button
                 type="button"
                 className="modal-close-btn"
-                onClick={() => setSelectedProposal(null)}
+                onClick={closeProposalDetails}
               >
                 ✕
               </button>
@@ -600,14 +923,45 @@ export default function ProposalSubmission() {
                 </p>
               </div>
 
-              {selectedProposal.documentFileName && (
-                <div>
-                  <span style={{ fontSize: '11px', color: '#64748b', display: 'block' }}>DOCUMENTO AUTORIZADO</span>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '6px 12px', background: '#f1f5f9', borderRadius: '6px', fontSize: '12px', marginTop: '4px' }}>
-                    📄 {selectedProposal.documentFileName} ({selectedProposal.documentFileSize || 'PDF'})
+              <div className="proposal-document-list">
+                <span style={{ fontSize: '11px', color: '#64748b', display: 'block' }}>DOCUMENTOS PDF</span>
+                {documentsLoading && (
+                  <p role="status">Consultando documentos autorizados...</p>
+                )}
+                {documentsError && (
+                  <p className="proposal-document-error" role="alert">{documentsError}</p>
+                )}
+                {proposalDocuments.map((proposalDocument) => (
+                  <div className="proposal-document-item" key={proposalDocument.id}>
+                    <span>
+                      📄 {proposalDocument.file_name} ({formatDocumentSize(proposalDocument.size)})
+                    </span>
+                    {!dataDemoMode && (
+                      <button
+                        type="button"
+                        className="btn-action"
+                        onClick={() => void handleDownloadDocument(proposalDocument)}
+                        disabled={downloadingDocumentId === proposalDocument.id}
+                      >
+                        {downloadingDocumentId === proposalDocument.id ? 'Descargando...' : 'Descargar'}
+                      </button>
+                    )}
                   </div>
-                </div>
-              )}
+                ))}
+                {!documentsLoading && !proposalDocuments.length && selectedProposal.documentFileName && (
+                  <div className="proposal-document-item">
+                    <span>
+                      📄 {selectedProposal.documentFileName} ({selectedProposal.documentFileSize || 'PDF'})
+                    </span>
+                  </div>
+                )}
+                {!documentsLoading
+                  && !proposalDocuments.length
+                  && !selectedProposal.documentFileName
+                  && !documentsError && (
+                    <p>No hay documentos PDF asociados a esta revisión.</p>
+                  )}
+              </div>
 
               {/* Retroalimentación Institucional Oficial */}
               <ResearcherFeedbackView proposal={selectedProposal} />
@@ -616,7 +970,7 @@ export default function ProposalSubmission() {
               <button
                 type="button"
                 className="btn-action"
-                onClick={() => setSelectedProposal(null)}
+                onClick={closeProposalDetails}
               >
                 Cerrar
               </button>

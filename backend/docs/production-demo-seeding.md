@@ -13,7 +13,7 @@
 
 ## Variables requeridas
 
-Configure todas las variables como Railway Variables. Cada correo debe ser único y usar el dominio reservado `example.com` (o un subdominio suyo); cada contraseña debe tener al menos 24 caracteres y ser distinta. El seeder falla antes de escribir si falta una variable o si una credencial no es válida.
+Configure todas las variables como Railway Variables. Cada correo debe ser único y usar el dominio reservado `example.com` (o un subdominio suyo); cada contraseña debe tener al menos 8 caracteres. Se permiten contraseñas iguales, aunque por seguridad se recomienda usar una distinta para cada cuenta. El seeder falla antes de escribir si falta una variable o si una credencial no es válida.
 
 | Rol / cuenta | Correo | Contraseña |
 |---|---|---|
@@ -24,7 +24,7 @@ Configure todas las variables como Railway Variables. Cada correo debe ser únic
 | Evaluador 1 | `DEMO_EVALUATOR_EMAIL` | `DEMO_EVALUATOR_PASSWORD` |
 | Evaluador 2 | `DEMO_SECONDARY_EVALUATOR_EMAIL` | `DEMO_SECONDARY_EVALUATOR_PASSWORD` |
 
-`backend/.env.example` contiene los nombres y correos ilustrativos, pero no incluye contraseñas. Genere seis secretos aleatorios independientes de 24 caracteres o más y colóquelos directamente en Railway; no los copie a Git, tickets, logs ni documentación.
+`backend/.env.example` contiene los nombres y correos ilustrativos, pero no incluye contraseñas. Aunque el mínimo aceptado es de 8 caracteres, use contraseñas largas y aleatorias para producción y configúrelas directamente en Railway; no las copie a Git, tickets, logs ni documentación.
 
 ## Habilitar y ejecutar en Railway
 

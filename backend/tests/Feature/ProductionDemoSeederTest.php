@@ -26,12 +26,12 @@ class ProductionDemoSeederTest extends TestCase
     use RefreshDatabase;
 
     private const PASSWORDS = [
-        'admin' => 'demo-admin-password-long-test-only-01',
-        'coordinator' => 'demo-coordinator-password-long-test-only-02',
-        'researcher' => 'demo-researcher-password-long-test-only-03',
-        'student' => 'demo-student-password-long-test-only-04',
-        'evaluator' => 'demo-evaluator-password-long-test-only-05',
-        'evaluator_secondary' => 'demo-evaluator-secondary-password-test-only-06',
+        'admin' => 'Demo1234',
+        'coordinator' => 'Demo1234',
+        'researcher' => 'Demo1234',
+        'student' => 'Demo1234',
+        'evaluator' => 'Demo1234',
+        'evaluator_secondary' => 'Demo1234',
     ];
 
     public function test_it_creates_related_demo_records_login_and_dashboard_metrics(): void

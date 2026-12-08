@@ -34,7 +34,7 @@ Una evidencia pertenece a un proyecto y a una tarea del mismo proyecto. Cada car
 
 ## Almacenamiento y auditoría
 
-Los archivos se guardan en el disco privado local `local` (`storage/app/private` por configuración Laravel), independientemente del disco público. La ruta aleatoria y el disco se mantienen solo en la base de datos y nunca se serializan al cliente. `project_evidences` registra tarea, proyecto, clasificador, archivo, tamaño, hash, actor, descripción y fecha.
+Los archivos se guardan en el disco privado seleccionado por `FILESYSTEM_DISK`; en desarrollo local usa `local` (`storage/app/private`) y también puede configurarse un disco compatible con S3. Los controladores usan Laravel Storage y guardan el nombre del disco junto a la ruta privada. La ruta y el disco nunca se serializan al cliente. `project_evidences` registra tarea, proyecto, clasificador, archivo, tamaño, hash, actor, descripción y fecha.
 
 ## Pruebas de regresión BR-02
 

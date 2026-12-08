@@ -4,8 +4,8 @@ Este documento define el contrato del módulo de propuestas y revisiones impleme
 
 ## Estado de implementación
 
-- Implementados: listado y consulta por alcance, creación y edición de borradores, estado, historial de revisiones, envío, corrección mediante nueva revisión, evaluaciones, decisiones institucionales y activación de proyectos BR-01. Los contratos relacionados están en `evaluations-contract.md` y `projects-contract.md`.
-- Pendiente: gestión de documentos de revisión y una interfaz administrativa para asociar propuestas con instituciones.
+- Implementados: listado y consulta por alcance, creación y edición de borradores, documentos PDF privados por revisión, estado, historial de revisiones, envío, corrección mediante nueva revisión, evaluaciones, decisiones institucionales y activación de proyectos BR-01. Los contratos relacionados están en `evaluations-contract.md` y `projects-contract.md`.
+- Pendiente: una interfaz administrativa para asociar propuestas con instituciones.
 
 ## Convenciones generales
 
@@ -180,6 +180,19 @@ Las revisiones representan instancias enviadas e evaluables. Una revisión envia
   - No exponer evaluaciones ajenas ni evaluaciones de revisiones no autorizadas.
   - El propietario solo ve evaluaciones enviadas de la revisión vigente después de que exista una decisión del coordinador.
   - No se incluye identidad del evaluador, incluso cuando el investigador tenga también rol `coordinator`.
+
+## 9. Documentos PDF de una revisión
+
+- **Cargar:** `POST /api/proposals/{proposal}/revisions/{revision}/documents`
+  - Rol: investigador propietario; la propuesta y revisión deben ser la revisión vigente en estado borrador.
+  - Body `multipart/form-data`: `file`, obligatorio, PDF con MIME detectado y firma `%PDF-`, máximo 15 MB.
+  - Respuesta `201`: metadatos del documento; no incluye ruta ni URL del almacenamiento.
+- **Consultar:** `GET /api/proposals/{proposal}/revisions/{revision}/documents`
+  - Propietario, evaluador asignado a la revisión vigente y coordinador con ámbito institucional autorizado.
+- **Descargar:** `GET /api/proposals/{proposal}/revisions/{revision}/documents/{document}/download`
+  - Requiere los mismos permisos de consulta y comprueba que propuesta, revisión y documento estén relacionados.
+  - Transmite el archivo desde el disco privado configurado; no emite enlaces públicos ni URLs del proveedor.
+- Cada registro se asocia a la propuesta y su revisión, con disco, ruta privada, nombre, MIME, tamaño, SHA-256 y usuario que lo cargó. PostgreSQL solo almacena metadatos, nunca el contenido binario.
 
 ## Integración con proyectos
 

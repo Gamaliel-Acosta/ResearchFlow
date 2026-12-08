@@ -6,6 +6,8 @@ import type {
   ProposalBackendResponse,
   ProposalListResponse,
   ProposalRevision,
+  ProposalRevisionResource,
+  ProposalDocument,
   ProposalStatusResponse,
   ProposalUpdatePayload,
 } from '../types/proposals';
@@ -21,7 +23,6 @@ export interface CreateProposalPayload {
   durationMonths?: number;
   documentFile?: File | null;
   metadata?: Record<string, unknown>;
-  status?: 'draft' | 'submitted';
 }
 
 // Normalizador de respuestas del backend para compatibilidad de interfaz
@@ -111,9 +112,16 @@ const demoProposalsFixture: Proposal[] = [
       {
         id: 'demo-rev-001',
         proposal_id: 'demo-prop-001',
+        parent_revision_id: null,
         revision_number: 1,
+        title: '[DEMO] Modelos de Razonamiento Estructurado para Auditoría Automatizada de Requisitos SPM',
+        description: 'Investigación demostrativa orientada a reducir tasas de alucinación en trazabilidad de especificaciones SPM utilizando RAG.',
+        category: 'Ingeniería de Software e Inteligencia Artificial',
+        metadata: null,
         status: 'submitted',
         submitted_at: '2026-11-18T14:30:00Z',
+        created_at: '2026-11-15T10:00:00Z',
+        updated_at: '2026-11-18T14:30:00Z',
       },
     ],
     assignedEvaluators: [
@@ -148,9 +156,16 @@ const demoProposalsFixture: Proposal[] = [
       {
         id: 'demo-rev-002',
         proposal_id: 'demo-prop-002',
+        parent_revision_id: null,
         revision_number: 1,
+        title: '[DEMO] Optimización de Memoria en Microservicios para Datos Genómicos',
+        description: 'Análisis demostrativo de procesamiento distribuido de secuencias genéticas mediante Rust y WebAssembly.',
+        category: 'Bioinformática y Cómputo de Alto Rendimiento',
+        metadata: null,
         status: 'draft',
         submitted_at: null,
+        created_at: '2026-11-20T08:15:00Z',
+        updated_at: '2026-11-22T17:00:00Z',
       },
     ],
     feedbackNotes: [],
@@ -169,8 +184,8 @@ export const proposalService = {
     search?: string;
     status?: string;
     page?: number;
-  }): Promise<Proposal[]> {
-    if (isDemoModeEnabled()) {
+  }, useDemoMode = isDemoModeEnabled()): Promise<Proposal[]> {
+    if (useDemoMode) {
       let result = [...demoProposalsFixture];
       if (params && !params.isCoordinator && params.userEmail) {
         result = result.filter(
@@ -223,13 +238,33 @@ export const proposalService = {
    * Body: { "title": "...", "description": "...", "category": "...", "metadata": {} }
    * Rol: researcher. El propietario se deriva de la sesión (no enviar UUID de propietario).
    */
-  async createProposal(payload: CreateProposalPayload): Promise<Proposal> {
+  async createProposal(
+    payload: CreateProposalPayload,
+    useDemoMode = isDemoModeEnabled(),
+  ): Promise<Proposal> {
     const description = payload.description || payload.abstract || '';
     const category = payload.category || payload.researchArea || 'General';
 
-    if (isDemoModeEnabled()) {
+    if (useDemoMode) {
+      const createdAt = new Date().toISOString();
+      const proposalId = `demo-prop-${Date.now()}`;
+      const revisionId = `demo-rev-${Date.now()}`;
+      const revision: ProposalRevision = {
+        id: revisionId,
+        proposal_id: proposalId,
+        parent_revision_id: null,
+        revision_number: 1,
+        title: payload.title,
+        description,
+        category,
+        metadata: payload.metadata || null,
+        status: 'draft',
+        submitted_at: null,
+        created_at: createdAt,
+        updated_at: createdAt,
+      };
       const demoProposal: Proposal = {
-        id: `demo-prop-${Date.now()}`,
+        id: proposalId,
         code: `DEMO-2026-${String(demoProposalsFixture.length + 1).padStart(3, '0')}`,
         title: `[DEMO] ${payload.title}`,
         description,
@@ -244,15 +279,18 @@ export const proposalService = {
         collaborators: payload.collaborators || [],
         budget: payload.budget || 0,
         durationMonths: payload.durationMonths || 12,
-        documentFileName: payload.documentFile?.name || 'documento_propuesta.pdf',
-        documentFileSize: payload.documentFile
-          ? `${(payload.documentFile.size / (1024 * 1024)).toFixed(1)} MB`
-          : '1.2 MB',
-        status: payload.status || 'draft',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        activeRevisionId: `demo-rev-${Date.now()}`,
-        revisions: [],
+        ...(payload.documentFile
+          ? {
+              documentFileName: payload.documentFile.name,
+              documentFileSize: `${(payload.documentFile.size / (1024 * 1024)).toFixed(1)} MB`,
+            }
+          : {}),
+        status: 'draft',
+        createdAt,
+        updatedAt: createdAt,
+        activeRevisionId: revisionId,
+        activeRevisionNumber: 1,
+        revisions: [revision],
         assignedEvaluators: [],
         feedbackNotes: [],
       };
@@ -283,6 +321,114 @@ export const proposalService = {
       throw new Error('El backend no retornó los datos de la propuesta creada.');
     }
     return mapBackendProposalToFrontend(raw);
+  },
+
+  async createAndSubmitProposal(
+    payload: CreateProposalPayload,
+    onDraftCreated?: (
+      proposal: Proposal,
+      useDemoMode: boolean,
+      documentUploaded: boolean,
+    ) => void,
+  ): Promise<{
+    proposal: Proposal;
+    revision: ProposalRevisionResource;
+    useDemoMode: boolean;
+  }> {
+    const useDemoMode = isDemoModeEnabled();
+    const proposal = await this.createProposal(payload, useDemoMode);
+    const documentUploaded = !payload.documentFile;
+    onDraftCreated?.({
+      ...proposal,
+      revisions: proposal.revisions?.map((revision) => ({ ...revision })),
+    }, useDemoMode, documentUploaded);
+
+    if (payload.documentFile) {
+      await this.uploadProposalDocument(
+        proposal.id,
+        proposal.activeRevisionId,
+        payload.documentFile,
+        useDemoMode,
+      );
+      onDraftCreated?.({
+        ...proposal,
+        documentFileName: payload.documentFile.name,
+        documentFileSize: `${(payload.documentFile.size / (1024 * 1024)).toFixed(1)} MB`,
+        revisions: proposal.revisions?.map((revision) => ({ ...revision })),
+      }, useDemoMode, true);
+    }
+
+    const revision = await this.submitProposal(
+      proposal.id,
+      proposal.activeRevisionId,
+      useDemoMode,
+    );
+
+    return { proposal, revision, useDemoMode };
+  },
+
+  async uploadProposalDocument(
+    proposalId: string | number,
+    revisionId: string | number | undefined,
+    file: File,
+    useDemoMode = isDemoModeEnabled(),
+  ): Promise<ProposalDocument | null> {
+    if (useDemoMode) {
+      return null;
+    }
+    if (!revisionId) {
+      throw new Error('No se encontró la revisión vigente para asociar el documento.');
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await api.post<{ data: ProposalDocument }>(
+      `/api/proposals/${String(proposalId)}/revisions/${String(revisionId)}/documents`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+
+    const document = response.data.data;
+    if (
+      !document
+      || document.proposal_id !== String(proposalId)
+      || document.proposal_revision_id !== String(revisionId)
+      || document.mime_type !== 'application/pdf'
+    ) {
+      throw new Error('El backend no confirmó la carga del documento PDF.');
+    }
+    return document;
+  },
+
+  async getProposalDocuments(
+    proposalId: string | number,
+    revisionId: string | number | undefined,
+    useDemoMode = isDemoModeEnabled(),
+  ): Promise<ProposalDocument[]> {
+    if (useDemoMode) {
+      return [];
+    }
+    if (!revisionId) {
+      return [];
+    }
+
+    const response = await api.get<{ data: ProposalDocument[] }>(
+      `/api/proposals/${String(proposalId)}/revisions/${String(revisionId)}/documents`,
+    );
+    return response.data.data;
+  },
+
+  async downloadProposalDocument(document: ProposalDocument): Promise<void> {
+    const response = await api.get<Blob>(
+      `/api/proposals/${document.proposal_id}/revisions/${document.proposal_revision_id}/documents/${document.id}/download`,
+      { responseType: 'blob' },
+    );
+    const url = URL.createObjectURL(response.data);
+    const link = window.document.createElement('a');
+    link.href = url;
+    link.download = document.file_name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
   /**
@@ -360,12 +506,29 @@ export const proposalService = {
   ): Promise<ProposalRevision> {
     const idStr = String(proposalId);
     if (isDemoModeEnabled()) {
+      const found = demoProposalsFixture.find((p) => p.id === idStr);
+      if (!found) {
+        throw new Error('Propuesta no encontrada en modo demo.');
+      }
+
+      const createdAt = new Date().toISOString();
       const newRev: ProposalRevision = {
         id: `demo-rev-${Date.now()}`,
         proposal_id: idStr,
+        parent_revision_id: found.activeRevisionId || null,
+        revision_number: (found.revisions?.length || 0) + 1,
+        title: found.title,
+        description: found.description,
+        category: found.category || null,
+        metadata: data?.metadata || found.metadata || null,
         status: 'draft',
-        created_at: new Date().toISOString(),
+        submitted_at: null,
+        created_at: createdAt,
+        updated_at: createdAt,
       };
+      found.revisions = [...(found.revisions || []), newRev];
+      found.activeRevisionId = newRev.id;
+      found.activeRevisionNumber = newRev.revision_number;
       return newRev;
     }
 
@@ -383,17 +546,40 @@ export const proposalService = {
   async submitProposal(
     proposalId: string | number,
     revisionId?: string | number,
-  ): Promise<Proposal> {
+    useDemoMode = isDemoModeEnabled(),
+  ): Promise<ProposalRevisionResource> {
     const idStr = String(proposalId);
 
-    if (isDemoModeEnabled()) {
+    if (useDemoMode) {
       const index = demoProposalsFixture.findIndex((p) => p.id === idStr);
       if (index === -1) {
         throw new Error('Propuesta de demostración no encontrada.');
       }
-      demoProposalsFixture[index].status = 'submitted';
-      demoProposalsFixture[index].updatedAt = new Date().toISOString();
-      return { ...demoProposalsFixture[index] };
+      const proposal = demoProposalsFixture[index];
+      if (proposal.status !== 'draft') {
+        throw new Error('La propuesta de demostración ya fue enviada.');
+      }
+
+      const revision = proposal.revisions?.find(
+        (item) => item.id === (revisionId ? String(revisionId) : proposal.activeRevisionId),
+      );
+      if (!revision) {
+        throw new Error('La revisión vigente de demostración no está disponible.');
+      }
+
+      const submittedAt = new Date().toISOString();
+      const submittedRevision: ProposalRevision = {
+        ...revision,
+        status: 'submitted',
+        submitted_at: submittedAt,
+        updated_at: submittedAt,
+      };
+      proposal.revisions = proposal.revisions?.map((item) =>
+        item.id === submittedRevision.id ? submittedRevision : item,
+      );
+      proposal.status = 'submitted';
+      proposal.updatedAt = submittedAt;
+      return submittedRevision;
     }
 
     // Si cuenta con revisionId, utiliza la ruta formal de revisiones
@@ -401,15 +587,20 @@ export const proposalService = {
       ? `/api/proposals/${idStr}/revisions/${String(revisionId)}/submit`
       : `/api/proposals/${idStr}/submit`;
 
-    const response = await api.post<{ data?: ProposalBackendResponse; proposal?: Proposal }>(
+    const response = await api.post<{ data: ProposalRevisionResource }>(
       targetUrl,
     );
 
-    const raw = response.data.data || response.data.proposal;
-    if (!raw) {
-      throw new Error('El backend no retornó los datos de la propuesta enviada.');
+    const revision = response.data.data;
+    if (
+      !revision
+      || revision.status !== 'submitted'
+      || revision.proposal_id !== idStr
+      || (revisionId && revision.id !== String(revisionId))
+    ) {
+      throw new Error('El backend no confirmó el envío de la revisión.');
     }
-    return mapBackendProposalToFrontend(raw);
+    return revision;
   },
 
   /**

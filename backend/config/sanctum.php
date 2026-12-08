@@ -5,6 +5,22 @@ use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 use Laravel\Sanctum\Sanctum;
 
+$statefulDomains = explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
+    '%s%s',
+    'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
+    Sanctum::currentApplicationUrlWithPort(),
+)));
+
+foreach (explode(',', env('FRONTEND_URL', 'http://localhost:5173')) as $frontendUrl) {
+    $frontendUrl = trim($frontendUrl);
+    $frontend = $frontendUrl === '' ? false : parse_url($frontendUrl);
+
+    if (is_array($frontend) && isset($frontend['host'])) {
+        $statefulDomains[] = $frontend['host']
+            . (isset($frontend['port']) ? ':'.$frontend['port'] : '');
+    }
+}
+
 return [
 
     /*
@@ -18,12 +34,10 @@ return [
     |
     */
 
-    'stateful' => explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
-        '%s%s',
-        'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
-        Sanctum::currentApplicationUrlWithPort(),
-        // Sanctum::currentRequestHost(),
-    ))),
+    'stateful' => array_values(array_unique(array_filter(array_map(
+        'trim',
+        $statefulDomains
+    )))),
 
     /*
     |--------------------------------------------------------------------------

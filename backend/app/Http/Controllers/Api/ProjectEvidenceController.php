@@ -7,7 +7,6 @@ use App\Http\Resources\ProjectEvidenceResource;
 use App\Models\Project;
 use App\Models\ProjectEvidence;
 use App\Models\ProjectTask;
-use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +14,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Throwable;
 
 class ProjectEvidenceController extends Controller
 {
@@ -50,6 +50,10 @@ class ProjectEvidenceController extends Controller
 
         $file = $validated['file'];
         $originalName = preg_replace('/[^\pL\pN._ -]/u', '_', $file->getClientOriginalName()) ?: 'evidence';
+        $diskName = (string) config('filesystems.default');
+        if (config("filesystems.disks.{$diskName}.visibility") !== 'private') {
+            throw new RuntimeException('El disco configurado para evidencias debe ser privado.');
+        }
         $path = null;
         try {
             $evidence = DB::transaction(function () use (
@@ -59,6 +63,7 @@ class ProjectEvidenceController extends Controller
                 $validated,
                 $file,
                 $originalName,
+                $diskName,
                 &$path
             ) {
                 $lockedProject = Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
@@ -72,8 +77,8 @@ class ProjectEvidenceController extends Controller
                     ]);
                 }
 
-                $path = $file->store('project-evidence/'.$lockedProject->id, 'local');
-                if (! is_string($path) || ! Storage::disk('local')->exists($path)) {
+                $path = $file->store('project-evidence/'.$lockedProject->id, $diskName);
+                if (! is_string($path) || ! Storage::disk($diskName)->exists($path)) {
                     throw new RuntimeException('No fue posible almacenar el archivo de evidencia.');
                 }
 
@@ -82,7 +87,7 @@ class ProjectEvidenceController extends Controller
                     'task_id' => $lockedTask->id,
                     'uploaded_by' => $request->user()->id,
                     'classification' => $validated['classification'],
-                    'disk' => 'local',
+                    'disk' => $diskName,
                     'storage_path' => $path,
                     'original_name' => mb_substr($originalName, 0, 255),
                     'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
@@ -92,9 +97,9 @@ class ProjectEvidenceController extends Controller
                     'uploaded_at' => now(),
                 ]);
             });
-        } catch (QueryException $exception) {
+        } catch (Throwable $exception) {
             if ($path) {
-                Storage::disk('local')->delete($path);
+                Storage::disk($diskName)->delete($path);
             }
             throw $exception;
         }

@@ -73,6 +73,11 @@ class ProposalRevision extends Model
         );
     }
 
+    public function documents(): HasMany
+    {
+        return $this->hasMany(ProposalDocument::class);
+    }
+
     public function coordinatorDecisions(): HasMany
     {
         return $this->hasMany(CoordinatorDecision::class, 'revision_id');

@@ -271,9 +271,59 @@
 }
 
 .modal-body {
+  border: 0;
+  margin: 0;
+  min-width: 0;
   padding: 24px;
   display: grid;
   gap: 16px;
+}
+
+.pending-submission-note {
+  margin: 0 24px 16px;
+  color: #92400e;
+  font-size: 12px;
+}
+
+.document-upload-body {
+  padding-top: 0;
+}
+
+.document-upload-status {
+  color: #0369a1;
+  font-size: 12px;
+}
+
+.proposal-document-error {
+  margin: 0 24px 16px;
+  color: #991b1b;
+  font-size: 12px;
+}
+
+.proposal-document-list {
+  display: grid;
+  gap: 8px;
+}
+
+.proposal-document-list p {
+  margin: 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.proposal-document-list .proposal-document-error {
+  margin: 0;
+}
+
+.proposal-document-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  background: #f1f5f9;
+  border-radius: 6px;
+  font-size: 12px;
 }
 
 .form-group {

@@ -54,6 +54,11 @@ class Proposal extends Model
             ->orderByDesc('revision_number');
     }
 
+    public function documents(): HasMany
+    {
+        return $this->hasMany(ProposalDocument::class);
+    }
+
     public function currentRevision(): BelongsTo
     {
         return $this->belongsTo(ProposalRevision::class, 'current_revision_id');

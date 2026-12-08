@@ -6,10 +6,12 @@ use App\Models\Project;
 use App\Models\ProjectEvidence;
 use App\Models\ProjectTask;
 use App\Models\Proposal;
+use App\Models\ProposalDocument;
 use App\Models\ProposalRevision;
 use App\Policies\ProjectEvidencePolicy;
 use App\Policies\ProjectPolicy;
 use App\Policies\ProjectTaskPolicy;
+use App\Policies\ProposalDocumentPolicy;
 use App\Policies\ProposalPolicy;
 use App\Policies\ProposalRevisionPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -38,6 +40,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Project::class, ProjectPolicy::class);
         Gate::policy(ProjectTask::class, ProjectTaskPolicy::class);
         Gate::policy(ProjectEvidence::class, ProjectEvidencePolicy::class);
+        Gate::policy(ProposalDocument::class, ProposalDocumentPolicy::class);
 
         RateLimiter::for('assistant', function (Request $request) {
             $limit = max(1, (int) config('ai.rate_limit_per_minute', 10));

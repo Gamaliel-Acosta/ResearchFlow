@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\ProjectEvidenceController;
 use App\Http\Controllers\Api\ProjectMembershipController;
 use App\Http\Controllers\Api\ProjectPlanningController;
 use App\Http\Controllers\Api\ProposalController;
+use App\Http\Controllers\Api\ProposalDocumentController;
 use App\Http\Controllers\Api\ProposalRevisionController;
 use Illuminate\Support\Facades\Route;
 
@@ -141,6 +142,18 @@ Route::middleware([
     Route::get(
         '/proposals/{proposal}/revisions',
         [ProposalRevisionController::class, 'index']
+    );
+    Route::get(
+        '/proposals/{proposal}/revisions/{revision}/documents',
+        [ProposalDocumentController::class, 'index']
+    );
+    Route::post(
+        '/proposals/{proposal}/revisions/{revision}/documents',
+        [ProposalDocumentController::class, 'store']
+    );
+    Route::get(
+        '/proposals/{proposal}/revisions/{revision}/documents/{document}/download',
+        [ProposalDocumentController::class, 'download']
     );
     Route::post(
         '/proposals/{proposal}/revisions',
