@@ -184,7 +184,6 @@ class ProductionDemoSeeder extends Seeder
         $credentials = config('demo.accounts', []);
         $missing = [];
         $emails = [];
-        $passwords = [];
 
         foreach (self::ACCOUNTS as $key => $account) {
             $email = $credentials[$key]['email'] ?? null;
@@ -215,11 +214,9 @@ class ProductionDemoSeeder extends Seeder
             if (is_string($password) && trim($password) !== '') {
                 if (strlen($password) < 8) {
                     throw new RuntimeException(
-                        "{$passwordVariable} debe contener al menos 24 caracteres."
+                        "{$passwordVariable} debe contener al menos 8 caracteres."
                     );
                 }
-
-                $passwords[] = $password;
             }
         }
 
@@ -236,15 +233,6 @@ class ProductionDemoSeeder extends Seeder
         ) {
             throw new RuntimeException(
                 'Cada cuenta de demostración debe tener un correo distinto.'
-            );
-        }
-
-        if (
-            count($passwords) !== count(self::ACCOUNTS)
-            || count(array_unique($passwords, SORT_STRING)) !== count(self::ACCOUNTS)
-        ) {
-            throw new RuntimeException(
-                'Cada cuenta de demostración debe tener una contraseña distinta.'
             );
         }
 
