@@ -1,176 +1,409 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import { dashboardService } from '../services/dashboardService';
+import { getApiErrorMessage } from '../utils/apiErrors';
+import type { DashboardChart, DashboardData } from '../types/dashboard';
 
-const strategies = [
-  { name: 'Zero-shot', accuracy: '81.82%', recall: '52.94%', hallucination: '18.18%', width: '81.82%' },
-  { name: 'Few-shot', accuracy: '92.86%', recall: '76.47%', hallucination: '7.14%', width: '92.86%' },
-  { name: 'Razonamiento estructurado', accuracy: '94.12%', recall: '94.12%', hallucination: '5.88%', width: '94.12%', recommended: true },
-];
+const roleLabels: Record<string, string> = {
+  researcher: 'Investigador',
+  student: 'Estudiante',
+  evaluator: 'Evaluador',
+  coordinator: 'Coordinador',
+  admin: 'Administrador',
+};
 
-const reviewAreas = [
-  {
-    number: '01',
-    title: 'Acceso y consistencia',
-    description: 'Fuentes autorizadas, permisos por rol y coherencia entre requisitos.',
-    tag: 'RBAC · IA',
-  },
-  {
-    number: '02',
-    title: 'Reglas del proyecto',
-    description: 'Transiciones de estado, criterios de evaluación y evidencias de entregables.',
-    tag: 'REGLAS · TRAZABILIDAD',
-  },
-  {
-    number: '03',
-    title: 'Calidad verificable',
-    description: 'Métricas, límites y criterios de aceptación; conservar como TBD lo no definido.',
-    tag: 'MÉTRICAS · TBD',
-  },
-  {
-    number: '04',
-    title: 'Gobernanza de IA',
-    description: 'Citas, ausencia de fuentes, fallos externos, privacidad y registro de consultas.',
-    tag: 'RAG · PRIVACIDAD',
-  },
-];
+function formatStatus(status: string): string {
+  const labels: Record<string, string> = {
+    draft: 'Borrador',
+    submitted: 'Enviada',
+    assigned: 'Asignada',
+    completed: 'Completada',
+    pending: 'Pendiente',
+    todo: 'Pendiente',
+    in_progress: 'En progreso',
+    in_review: 'En revisión',
+    active: 'Activo',
+    suspended: 'Suspendido',
+    favorable: 'Favorable',
+    requires_changes: 'Requiere cambios',
+    unfavorable: 'No favorable',
+    public: 'Pública',
+    internal: 'Interna',
+    confidential: 'Confidencial',
+  };
+
+  return labels[status] ?? status;
+}
+
+function formatDate(value: string | null): string {
+  if (!value) return 'Sin fecha';
+
+  return new Intl.DateTimeFormat('es', {
+    dateStyle: 'medium',
+  }).format(new Date(value));
+}
+
+function EmptyState({ children }: { children: string }) {
+  return <p className="dashboard-empty">{children}</p>;
+}
+
+function ChartPanel({ chart }: { chart: DashboardChart }) {
+  const maximum = Math.max(...chart.items.map((item) => item.value), 0);
+
+  return (
+    <article className="panel dashboard-chart-panel">
+      <div className="panel-header">
+        <div>
+          <p className="eyebrow">ESTADÍSTICAS</p>
+          <h2>{chart.title}</h2>
+        </div>
+      </div>
+      {maximum === 0 ? (
+        <EmptyState>No hay registros para mostrar.</EmptyState>
+      ) : (
+        <div className="dashboard-chart" role="list" aria-label={chart.title}>
+          {chart.items.map((item) => (
+            <div className="dashboard-chart-row" key={item.label} role="listitem">
+              <span className="dashboard-chart-label">{item.label}</span>
+              <span className="dashboard-chart-track">
+                <span
+                  className="dashboard-chart-bar"
+                  style={{ width: `${(item.value / maximum) * 100}%` }}
+                />
+              </span>
+              <strong className="dashboard-chart-value">{item.value}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function DashboardLoading() {
+  return (
+    <div className="dashboard dashboard-state" role="status" aria-live="polite">
+      <div className="dashboard-spinner" />
+      <p>Cargando información actual del sistema...</p>
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const { user, hasRole } = useAuth();
+  const [snapshot, setSnapshot] = useState<{ userId: string; data: DashboardData } | null>(null);
+  const [requestState, setRequestState] = useState<{
+    userId: string;
+    requestNumber: number;
+    loading: boolean;
+    error: string;
+  }>({ userId: '', requestNumber: -1, loading: true, error: '' });
+  const [requestNumber, setRequestNumber] = useState(0);
 
-  const getPrimaryAction = () => {
-    if (hasRole('admin')) {
-      return { to: '/status', label: 'Administrar usuarios' };
-    }
-    if (hasRole('researcher')) {
-      return { to: '/submit', label: 'Gestionar propuestas' };
-    }
-    if (hasRole('student')) {
-      return { to: '/deliverables', label: 'Ver mis tareas y entregables' };
-    }
-    if (hasRole('evaluator')) {
-      return { to: '/evaluate', label: 'Revisar evaluaciones' };
-    }
-    if (hasRole('coordinator')) {
-      return { to: '/evaluate', label: 'Supervisar evaluaciones' };
-    }
-    return { to: '/ai-assistant', label: 'Consultar Asistente IA' };
-  };
+  useEffect(() => {
+    if (!user?.id) return;
 
-  const primaryAction = getPrimaryAction();
+    const controller = new AbortController();
+    let active = true;
+
+    dashboardService
+      .getDashboard(controller.signal)
+      .then((data) => {
+        if (active) {
+          setSnapshot({ userId: user.id, data });
+          setRequestState({ userId: user.id, requestNumber, loading: false, error: '' });
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (active && !controller.signal.aborted) {
+          setRequestState({
+            userId: user.id,
+            requestNumber,
+            loading: false,
+            error: getApiErrorMessage(requestError, 'No fue posible cargar el Dashboard.'),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [user?.id, requestNumber]);
+
+  const data = snapshot && snapshot.userId === user?.id ? snapshot.data : null;
+  const requestIsCurrent = requestState.userId === user?.id
+    && requestState.requestNumber === requestNumber;
+  const loading = !requestIsCurrent || requestState.loading;
+  const error = requestIsCurrent ? requestState.error : '';
+  const primaryAction = hasRole('admin')
+    ? { to: '/status', label: 'Administrar usuarios' }
+    : hasRole('researcher')
+      ? { to: '/submit', label: 'Gestionar propuestas' }
+      : hasRole('student')
+        ? { to: '/deliverables', label: 'Ver mis tareas y entregables' }
+        : hasRole('evaluator')
+          ? { to: '/evaluate', label: 'Revisar evaluaciones' }
+          : hasRole('coordinator')
+            ? { to: '/evaluate', label: 'Supervisar evaluaciones' }
+            : { to: '/ai-assistant', label: 'Consultar Asistente IA' };
+
+  if (loading && !data) return <DashboardLoading />;
+
+  if (!data && error) {
+    return (
+      <div className="dashboard dashboard-state dashboard-error-state" role="alert">
+        <h1>No se pudo cargar el Dashboard</h1>
+        <p>{error}</p>
+        <button type="button" className="dashboard-retry" onClick={() => setRequestNumber((value) => value + 1)}>
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
+  if (!data) return <DashboardLoading />;
 
   return (
     <div className="dashboard">
       <section className="welcome-row">
         <div>
-          <p className="eyebrow">PANEL DE CONTROL · {user?.roles?.join(', ').toUpperCase() || 'USUARIO'}</p>
-          <h1>Hola, {user?.name || 'Investigador'}</h1>
+          <p className="eyebrow">
+            PANEL DE CONTROL · {data.roles.map((role) => roleLabels[role] ?? role).join(', ').toUpperCase()}
+          </p>
+          <h1>Hola, {user?.name}</h1>
           <p className="welcome-description">
-            Plataforma universitaria ResearchFlow: calidad, trazabilidad y gestión segura de proyectos.
+            Resumen actualizado con información disponible para tus roles y permisos.
           </p>
         </div>
-        <Link className="primary-button" to={primaryAction.to}>
-          <span aria-hidden="true">+</span> {primaryAction.label}
-        </Link>
-      </section>
-
-      <section className="metric-grid" aria-label="Resultados principales del documento">
-        <article className="metric-card">
-          <div className="metric-heading"><span>Base de referencia</span><span className="metric-icon mint">01</span></div>
-          <div className="metric-value">17 <span>defectos</span></div>
-          <p>Hallazgos de la auditoría manual de referencia</p>
-          <div className="metric-foot"><span className="status-dot neutral" /> Base de evaluación documentada</div>
-        </article>
-        <article className="metric-card">
-          <div className="metric-heading"><span>Precisión · estructurado</span><span className="metric-icon violet">✓</span></div>
-          <div className="metric-value">94.12<span>%</span></div>
-          <p>La estrategia recomendada en el análisis</p>
-          <div className="metric-foot"><span className="status-dot good" /> Mejor resultado comparado</div>
-        </article>
-        <article className="metric-card">
-          <div className="metric-heading"><span>Recall · estructurado</span><span className="metric-icon blue">↗</span></div>
-          <div className="metric-value">94.12<span>%</span></div>
-          <p>16 de los 17 defectos de referencia detectados</p>
-          <div className="metric-foot"><span className="status-dot good" /> 1 defecto no detectado</div>
-        </article>
-        <article className="metric-card">
-          <div className="metric-heading"><span>Tasa de alucinación</span><span className="metric-icon amber">!</span></div>
-          <div className="metric-value">5.88<span>%</span></div>
-          <p>Un hallazgo sin respaldo suficiente en la evaluación</p>
-          <div className="metric-foot"><span className="status-dot caution" /> Validar con revisión humana</div>
-        </article>
-      </section>
-
-      <section className="content-grid">
-        <article className="panel strategy-panel">
-          <div className="panel-header">
-            <div>
-              <p className="eyebrow">COMPARATIVA</p>
-              <h2>Estrategias de auditoría</h2>
-            </div>
-            <span className="panel-caption">Resultados del documento</span>
-          </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Estrategia</th><th>Precisión</th><th>Recall</th><th>Alucinación</th></tr>
-              </thead>
-              <tbody>
-                {strategies.map((strategy) => (
-                  <tr key={strategy.name} className={strategy.recommended ? 'recommended-row' : ''}>
-                    <td>
-                      <div className="strategy-name">{strategy.name}</div>
-                      {strategy.recommended && <span className="recommended-label">RECOMENDADA</span>}
-                    </td>
-                    <td>
-                      <div className="score-cell"><span>{strategy.accuracy}</span><span className="score-track"><span style={{ width: strategy.width }} /></span></div>
-                    </td>
-                    <td>{strategy.recall}</td>
-                    <td className={strategy.recommended ? 'low-rate' : ''}>{strategy.hallucination}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="panel-footnote">Resultados demostrativos frente a la auditoría manual; requieren revisión humana y no representan una ejecución en vivo.</p>
-        </article>
-
-        <article className="panel attention-panel">
-          <div className="panel-header">
-            <div>
-              <p className="eyebrow">PRINCIPIO DE CONTROL</p>
-              <h2>Auditoría responsable</h2>
-            </div>
-            <span className="shield-icon" aria-hidden="true">✓</span>
-          </div>
-          <p className="attention-copy">La IA propone hallazgos y correcciones; el equipo valida los cambios, las decisiones de privacidad y los valores pendientes.</p>
-          <div className="attention-list">
-            <div><span>01</span><p><strong>Usar evidencia</strong>Todo hallazgo debe apuntar a una fuente autorizada.</p></div>
-            <div><span>02</span><p><strong>No inventar valores</strong>Conservar <code>[TBD]</code> cuando el documento no define un dato.</p></div>
-            <div><span>03</span><p><strong>Validar antes de aprobar</strong>Priorizar contradicciones, seguridad y gobernanza de IA.</p></div>
-          </div>
-        </article>
-      </section>
-
-      <section className="panel areas-panel">
-        <div className="panel-header">
-          <div>
-            <p className="eyebrow">ALCANCE DEL ANÁLISIS</p>
-            <h2>Áreas clave de revisión</h2>
-          </div>
-          <Link className="text-link" to="/ai-assistant">Consultar asistente <span aria-hidden="true">→</span></Link>
+        <div className="dashboard-actions">
+          <button
+            type="button"
+            className="dashboard-refresh"
+            onClick={() => setRequestNumber((value) => value + 1)}
+            disabled={loading}
+          >
+            {loading ? 'Actualizando…' : 'Actualizar'}
+          </button>
+          <Link className="primary-button" to={primaryAction.to}>
+            <span aria-hidden="true">+</span> {primaryAction.label}
+          </Link>
         </div>
-        <div className="area-grid">
-          {reviewAreas.map((area) => (
-            <article className="area-card" key={area.number}>
-              <span className="area-number">{area.number}</span>
-              <h3>{area.title}</h3>
-              <p>{area.description}</p>
-              <span className="area-tag">{area.tag}</span>
+      </section>
+
+      {error && <p className="dashboard-inline-error" role="alert">{error}</p>}
+
+      {data.metrics.length > 0 ? (
+        <section className="metric-grid" aria-label="Indicadores del Dashboard">
+          {data.metrics.map((metric) => (
+            <article className="metric-card" key={metric.key}>
+              <div className="metric-heading">
+                <span>{metric.label}</span>
+                <span className="metric-icon mint" aria-hidden="true">
+                  ✓
+                </span>
+              </div>
+              <div className="metric-value">{metric.value}</div>
+              <p>Conteo de registros disponibles para esta cuenta.</p>
+              <div className="metric-foot">
+                <span className="status-dot good" />
+                Actualizado desde el sistema
+              </div>
             </article>
           ))}
-        </div>
+        </section>
+      ) : (
+        <section className="panel"><EmptyState>No hay indicadores para los roles de esta cuenta.</EmptyState></section>
+      )}
+
+      {data.charts.length > 0 && (
+        <section className="dashboard-chart-grid" aria-label="Gráficas">
+          {data.charts.map((chart) => <ChartPanel chart={chart} key={chart.key} />)}
+        </section>
+      )}
+
+      <section className="dashboard-list-grid">
+        {(hasRole('researcher') || hasRole('coordinator') || hasRole('evaluator')) && (
+          <article className="panel dashboard-list-panel">
+            <PanelHeading eyebrow="PROPUESTAS" title="Propuestas recientes" />
+            {data.proposals.length === 0 ? <EmptyState>No hay propuestas disponibles.</EmptyState> : (
+              <ul className="dashboard-record-list">
+                {data.proposals.map((proposal) => (
+                  <li key={proposal.id}>
+                    <strong>{proposal.title}</strong>
+                    <span>Rev. {proposal.revision_number ?? '—'} · {formatStatus(proposal.revision_status ?? proposal.status)}</span>
+                    <time>{formatDate(proposal.updated_at)}</time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        )}
+
+        {(hasRole('evaluator') || hasRole('coordinator')) && (
+          <article className="panel dashboard-list-panel">
+            <PanelHeading eyebrow="EVALUACIÓN" title={hasRole('coordinator') ? 'Asignaciones recientes' : 'Mis revisiones'} />
+            {data.assignments.length === 0 ? <EmptyState>No hay revisiones asignadas disponibles.</EmptyState> : (
+              <ul className="dashboard-record-list">
+                {data.assignments.map((assignment) => (
+                  <li key={assignment.id}>
+                    <strong>{assignment.proposal_title ?? 'Propuesta asignada'}</strong>
+                    <span>
+                      Rev. {assignment.revision_number ?? '—'} · {formatStatus(assignment.status)}
+                      {assignment.evaluator_name ? ` · ${assignment.evaluator_name}` : ''}
+                    </span>
+                    <time>{formatDate(assignment.assigned_at)}</time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        )}
+
+        {(hasRole('researcher') || hasRole('student') || hasRole('coordinator')) && (
+          <article className="panel dashboard-list-panel">
+            <PanelHeading eyebrow="SEGUIMIENTO" title={hasRole('student') && !hasRole('researcher') && !hasRole('coordinator') ? 'Mis proyectos' : 'Proyectos accesibles'} />
+            {data.projects.length === 0 ? <EmptyState>No hay proyectos disponibles.</EmptyState> : (
+              <ul className="dashboard-record-list dashboard-project-list">
+                {data.projects.map((project) => {
+                  const progress = project.tasks_count === 0
+                    ? null
+                    : Math.round((project.completed_tasks_count / project.tasks_count) * 100);
+                  return (
+                    <li key={project.id}>
+                      <strong>{project.title}</strong>
+                      <span>
+                        {formatStatus(project.status)} · {project.completed_tasks_count}/{project.tasks_count} tareas completadas
+                      </span>
+                      {progress === null ? (
+                        <small>Sin tareas registradas</small>
+                      ) : (
+                        <span className="dashboard-progress" aria-label={`Progreso: ${progress}%`}>
+                          <span style={{ width: `${progress}%` }} />
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </article>
+        )}
+
+        {(hasRole('researcher') || hasRole('student') || hasRole('coordinator')) && (
+          <article className="panel dashboard-list-panel">
+            <PanelHeading eyebrow="TAREAS" title={hasRole('student') && !hasRole('researcher') && !hasRole('coordinator') ? 'Mis tareas pendientes' : 'Tareas pendientes'} />
+            {data.tasks.length === 0 ? <EmptyState>No hay tareas pendientes.</EmptyState> : (
+              <ul className="dashboard-record-list">
+                {data.tasks.map((task) => (
+                  <li key={task.id}>
+                    <strong>{task.title}</strong>
+                    <span>{task.project_title ?? 'Proyecto'} · {formatStatus(task.status)}</span>
+                    <time>Entrega: {formatDate(task.due_date)}</time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        )}
+
+        {(hasRole('researcher') || hasRole('student') || hasRole('coordinator')) && (
+          <article className="panel dashboard-list-panel">
+            <PanelHeading eyebrow="CALENDARIO" title="Próximos hitos" />
+            {data.milestones.length === 0 ? <EmptyState>No hay hitos próximos.</EmptyState> : (
+              <ul className="dashboard-record-list">
+                {data.milestones.map((milestone) => (
+                  <li key={milestone.id}>
+                    <strong>{milestone.title}</strong>
+                    <span>{milestone.project_title}</span>
+                    <time>{formatDate(milestone.target_date)}</time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        )}
+
+        {(hasRole('researcher') || hasRole('student') || hasRole('coordinator')) && (
+          <article className="panel dashboard-list-panel">
+            <PanelHeading eyebrow="EVIDENCIAS" title={hasRole('student') && !hasRole('researcher') && !hasRole('coordinator') ? 'Evidencias accesibles' : 'Evidencias recientes'} />
+            {data.evidences.length === 0 ? <EmptyState>No hay evidencias accesibles.</EmptyState> : (
+              <ul className="dashboard-record-list">
+                {data.evidences.map((evidence) => (
+                  <li key={evidence.id}>
+                    <strong>{evidence.file_name}</strong>
+                    <span>{evidence.project_title} · {formatStatus(evidence.classification)}</span>
+                    <time>{formatDate(evidence.uploaded_at)}</time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        )}
+
+        {hasRole('admin') && (
+          <>
+            <article className="panel dashboard-list-panel">
+              <PanelHeading eyebrow="ADMINISTRACIÓN" title="Usuarios registrados recientemente" />
+              {data.users.length === 0 ? <EmptyState>No hay usuarios registrados.</EmptyState> : (
+                <ul className="dashboard-record-list">
+                  {data.users.map((account) => (
+                    <li key={account.id}>
+                      <strong>{account.name}</strong>
+                      <span>{account.email} · {account.active ? 'Activo' : 'Inactivo'}</span>
+                      <time>{formatDate(account.created_at)}</time>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
+            <article className="panel dashboard-list-panel">
+              <PanelHeading eyebrow="INSTITUCIONES" title="Instituciones registradas" />
+              {data.institutions.length === 0 ? <EmptyState>No hay instituciones registradas.</EmptyState> : (
+                <ul className="dashboard-record-list">
+                  {data.institutions.map((institution) => (
+                    <li key={institution.id}>
+                      <strong>{institution.name}</strong>
+                      <span>{institution.code} · {institution.is_active ? 'Activa' : 'Inactiva'}</span>
+                      <time>{formatDate(institution.created_at)}</time>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          </>
+        )}
+
+        {(hasRole('researcher') || hasRole('student') || hasRole('coordinator')) && (
+          <article className="panel dashboard-list-panel">
+            <PanelHeading eyebrow="ACTIVIDAD" title="Actividad reciente" />
+            {data.activity.length === 0 ? <EmptyState>No hay actividad reciente disponible.</EmptyState> : (
+              <ul className="dashboard-record-list">
+                {data.activity.map((activity) => (
+                  <li key={activity.id}>
+                    <strong>{activity.task_title ?? 'Tarea'} · {activity.project_title ?? 'Proyecto'}</strong>
+                    <span>{activity.actor_name ?? 'Usuario'} · {formatStatus(activity.action)}</span>
+                    <time>{formatDate(activity.created_at)}</time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        )}
       </section>
-      <p className="dashboard-disclaimer">Resumen basado en “Automated Software Requirements Auditing with LLM”. Las cifras reflejan una evaluación demostrativa documentada, no datos actualizados en tiempo real.</p>
+      <p className="dashboard-disclaimer">La información de este panel procede de registros disponibles para la sesión autenticada.</p>
+    </div>
+  );
+}
+
+function PanelHeading({ eyebrow, title }: { eyebrow: string; title: string }) {
+  return (
+    <div className="panel-header">
+      <div>
+        <p className="eyebrow">{eyebrow}</p>
+        <h2>{title}</h2>
+      </div>
     </div>
   );
 }

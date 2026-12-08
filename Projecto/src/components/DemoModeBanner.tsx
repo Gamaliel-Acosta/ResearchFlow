@@ -30,8 +30,8 @@ export default function DemoModeBanner() {
             <>
               <span className="demo-pill danger">⚠️ MODO DEMOSTRACIÓN / DESARROLLO ACTIVO</span>
               <span>
-                Los datos mostrados son <strong>ficticios</strong> para pruebas de interfaz.
-                Las operaciones institucionales no tienen persistencia oficial en el backend.
+                Algunos módulos pueden mostrar datos <strong>ficticios</strong> para pruebas.
+                El Dashboard siempre consulta datos reales autorizados; los cambios en modo demo no persisten.
               </span>
             </>
           ) : (
