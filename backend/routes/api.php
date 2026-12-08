@@ -2,17 +2,20 @@
 
 use App\Http\Controllers\Api\Admin\InstitutionController;
 use App\Http\Controllers\Api\Admin\UserManagementController;
+use App\Http\Controllers\Api\AI\AssistantController;
+use App\Http\Controllers\Api\AI\ConversationController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CoordinatorEvaluationController;
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\EvaluationAssignmentController;
 use App\Http\Controllers\Api\EvaluationRubricController;
-use App\Http\Controllers\Api\ProposalController;
-use App\Http\Controllers\Api\ProposalRevisionController;
 use App\Http\Controllers\Api\ProjectActivationController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectEvidenceController;
 use App\Http\Controllers\Api\ProjectMembershipController;
 use App\Http\Controllers\Api\ProjectPlanningController;
+use App\Http\Controllers\Api\ProposalController;
+use App\Http\Controllers\Api\ProposalRevisionController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login']);
@@ -24,6 +27,22 @@ Route::middleware([
     Route::post('/logout', [AuthController::class, 'logout']);
 
     Route::get('/me', [AuthController::class, 'me']);
+    Route::get('/dashboard', DashboardController::class);
+
+    Route::prefix('assistant')->group(function () {
+        Route::get('/status', [AssistantController::class, 'status']);
+        Route::get('/conversations', [ConversationController::class, 'index']);
+        Route::post('/conversations', [ConversationController::class, 'store'])
+            ->middleware('throttle:assistant');
+        Route::get('/conversations/{conversation}', [ConversationController::class, 'show']);
+        Route::delete('/conversations/{conversation}', [ConversationController::class, 'destroy']);
+        Route::post('/chat', [AssistantController::class, 'chat'])
+            ->middleware([
+                'throttle:assistant',
+                'throttle:assistant-global',
+                'assistant.concurrent',
+            ]);
+    });
 
     Route::get('/evaluation-rubrics/active', [EvaluationRubricController::class, 'active'])
         ->middleware('role:evaluator');

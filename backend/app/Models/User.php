@@ -68,6 +68,16 @@ class User extends Authenticatable
         return $this->hasMany(Proposal::class, 'researcher_id');
     }
 
+    public function aiConversations(): HasMany
+    {
+        return $this->hasMany(AIConversation::class);
+    }
+
+    public function aiUsageLogs(): HasMany
+    {
+        return $this->hasMany(AIUsageLog::class);
+    }
+
     public function assignedProposalRevisions(): BelongsToMany
     {
         return $this->belongsToMany(
